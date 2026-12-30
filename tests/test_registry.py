@@ -104,3 +104,28 @@ def test_invalid_date_format_is_rejected(tmp_path):
         pass
     else:
         raise AssertionError("Invalid date format should be rejected")
+
+def test_find_dataset_by_hash(tmp_path):
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_text("sample data")
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+
+    dataset_id = registry.register_dataset(
+        csv_file, 1, "2026-01-01", "2026-01-01"
+    )
+
+    file_hash = registry.calculate_hash(csv_file)
+    result = registry.find_by_hash(file_hash)
+
+    assert result is not None
+    assert result["id"] == dataset_id
+    assert result["filename"] == "sample.csv"
+    assert result["file_hash"] == file_hash
+
+
+def test_find_unknown_hash_returns_none(tmp_path):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+
+    result = registry.find_by_hash("unknown-hash")
+
+    assert result is None

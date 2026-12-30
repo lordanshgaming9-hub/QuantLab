@@ -104,3 +104,14 @@ class DatasetRegistry:
             ).fetchall()
 
         return [dict(row) for row in rows]
+
+
+    def find_by_hash(self, file_hash: str) -> dict | None:
+        with self._connect() as connection:
+            connection.row_factory = sqlite3.Row
+            row = connection.execute(
+                "SELECT * FROM datasets WHERE file_hash = ? ORDER BY id DESC LIMIT 1",
+                (file_hash,),
+            ).fetchone()
+
+        return dict(row) if row is not None else None

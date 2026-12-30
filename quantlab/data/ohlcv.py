@@ -48,6 +48,8 @@ def load_ohlcv_csv(path: str | Path) -> pd.DataFrame:
         )
 
     frame = frame[REQUIRED_COLUMNS].copy()
+    if frame.empty:
+        raise DatasetValidationError("Dataset contains no observations.")
 
     frame["date"] = pd.to_datetime(
         frame["date"],

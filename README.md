@@ -102,7 +102,7 @@ source .venv/bin/activate
 Install dependencies:
 
 ```bash
-pip install numpy pandas scipy fastapi uvicorn sqlalchemy pydantic pytest httpx ruff
+pip install -r requirements-dev.txt
 ```
 
 ## Running the API

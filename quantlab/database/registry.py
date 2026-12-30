@@ -1,0 +1,86 @@
+import hashlib
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+
+
+class DatasetRegistry:
+    def __init__(self, database_path: str | Path):
+        self.database_path = Path(database_path)
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        self._create_table()
+
+    def _connect(self):
+        return sqlite3.connect(self.database_path)
+
+    def _create_table(self):
+        with self._connect() as connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS datasets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    filename TEXT NOT NULL,
+                    file_hash TEXT NOT NULL,
+                    row_count INTEGER NOT NULL,
+                    start_date TEXT NOT NULL,
+                    end_date TEXT NOT NULL,
+                    imported_at TEXT NOT NULL
+                )
+            """)
+
+    @staticmethod
+    def calculate_hash(file_path: str | Path) -> str:
+        digest = hashlib.sha256()
+
+        with open(file_path, "rb") as file:
+            for chunk in iter(lambda: file.read(1024 * 1024), b""):
+                digest.update(chunk)
+
+        return digest.hexdigest()
+
+    def register_dataset(
+        self,
+        file_path: str | Path,
+        row_count: int,
+        start_date: str,
+        end_date: str,
+    ) -> int:
+        path = Path(file_path)
+
+        if not path.is_file():
+            raise FileNotFoundError(path)
+
+        if row_count <= 0:
+            raise ValueError("row_count must be positive")
+
+        file_hash = self.calculate_hash(path)
+        imported_at = datetime.now(UTC).isoformat()
+
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO datasets (
+                    filename, file_hash, row_count,
+                    start_date, end_date, imported_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    path.name,
+                    file_hash,
+                    row_count,
+                    start_date,
+                    end_date,
+                    imported_at,
+                ),
+            )
+
+            return cursor.lastrowid
+
+    def list_datasets(self) -> list[dict]:
+        with self._connect() as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute(
+                "SELECT * FROM datasets ORDER BY id"
+            ).fetchall()
+
+        return [dict(row) for row in rows]

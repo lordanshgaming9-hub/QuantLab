@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# IDE and OS
+.DS_Store
+.idea/
+.vscode/
+
+# Local databases
+datasets/*.db
+datasets/*.sqlite
+datasets/*.sqlite3
+
+# Generated data
+datasets/processed/*
+!datasets/processed/.gitkeep
+
+# Logs
+*.log

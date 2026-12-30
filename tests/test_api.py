@@ -1,0 +1,187 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from quantlab.api import datasets
+from quantlab.api.main import app
+from quantlab.database.registry import DatasetRegistry
+
+client = TestClient(app)
+
+
+def test_health_endpoint():
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "online"
+
+
+def test_dataset_registration(tmp_path, monkeypatch):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+
+    database_path = tmp_path / "quantlab.db"
+
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+    monkeypatch.setattr(
+        datasets,
+        "registry",
+        DatasetRegistry(database_path),
+    )
+
+    csv_file = data_dir / "sample.csv"
+
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,110,95,105,1000\n"
+        "2026-01-02,105,115,100,110,1200\n"
+    )
+
+    response = client.post(
+        "/datasets/register",
+        json={"filename": "sample.csv"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["row_count"] == 2
+
+
+def test_missing_dataset():
+    response = client.post(
+        "/datasets/register",
+        json={"filename": "missing.csv"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_invalid_file_extension():
+    response = client.post(
+        "/datasets/register",
+        json={"filename": "sample.txt"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_dataset_analytics(tmp_path, monkeypatch):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+
+    csv_file = data_dir / "analytics.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,105,95,100,1000\n"
+        "2026-01-02,100,110,98,105,1200\n"
+        "2026-01-03,105,115,103,110,1400\n"
+    )
+
+    response = client.get(
+        "/datasets/analytics.csv/analytics?window=2"
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["filename"] == "analytics.csv"
+    assert result["summary"]["observations"] == 3
+    assert result["summary"]["total_return"] == pytest.approx(0.10)
+    assert result["latest_indicators"]["sma"] == pytest.approx(107.5)
+
+
+def test_dataset_analytics_missing_file():
+    response = client.get("/datasets/missing.csv/analytics")
+
+    assert response.status_code == 404
+
+
+def test_dataset_risk_endpoint(tmp_path, monkeypatch):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+
+    csv_file = data_dir / "risk.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,105,95,100,1000\n"
+        "2026-01-02,100,110,98,105,1200\n"
+        "2026-01-03,105,115,103,110,1400\n"
+        "2026-01-04,110,112,100,105,1300\n"
+    )
+
+    response = client.get("/datasets/risk.csv/risk")
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["filename"] == "risk.csv"
+    assert result["observations"] == 3
+    assert result["assumptions"]["periods_per_year"] == 252
+    assert result["assumptions"]["annual_risk_free_rate"] == 0.0
+
+    metrics = result["risk_metrics"]
+
+    assert metrics["maximum_drawdown"] < 0
+    assert metrics["sharpe_ratio"] is not None
+    assert metrics["sortino_ratio"] is not None
+    assert metrics["calmar_ratio"] is not None
+
+
+def test_dataset_risk_missing_file():
+    response = client.get("/datasets/missing.csv/risk")
+
+    assert response.status_code == 404
+
+
+def test_dataset_risk_invalid_filename():
+    response = client.get("/datasets/../risk")
+
+    assert response.status_code in {400, 404, 422}
+
+
+def test_dataset_risk_insufficient_observations(tmp_path, monkeypatch):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+
+    csv_file = data_dir / "single.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,105,95,100,1000\n"
+    )
+
+    response = client.get("/datasets/single.csv/risk")
+
+    assert response.status_code == 422
+
+
+def test_dataset_risk_custom_assumptions(tmp_path, monkeypatch):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+
+    csv_file = data_dir / "custom.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,105,95,100,1000\n"
+        "2026-01-02,100,110,98,105,1200\n"
+        "2026-01-03,105,115,103,110,1400\n"
+    )
+
+    response = client.get(
+        "/datasets/custom.csv/risk"
+        "?periods_per_year=365&risk_free_rate=0.04"
+    )
+
+    assert response.status_code == 200
+
+    assumptions = response.json()["assumptions"]
+
+    assert assumptions["periods_per_year"] == 365
+    assert assumptions["annual_risk_free_rate"] == 0.04

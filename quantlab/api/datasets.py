@@ -1,0 +1,192 @@
+from pathlib import Path
+
+import pandas as pd
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from quantlab.core.analytics import (
+    calculate_cumulative_returns,
+    calculate_ema,
+    calculate_sma,
+    calculate_summary,
+    calculate_volatility,
+)
+from quantlab.core.risk import (
+    calculate_calmar_ratio,
+    calculate_maximum_drawdown,
+    calculate_sharpe_ratio,
+    calculate_sortino_ratio,
+)
+from quantlab.data.ohlcv import DatasetValidationError, load_ohlcv_csv
+from quantlab.database.registry import DatasetRegistry
+
+router = APIRouter(prefix="/datasets", tags=["Datasets"])
+
+DATA_DIR = Path("datasets/raw")
+DATABASE_PATH = Path("datasets/quantlab.db")
+
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+registry = DatasetRegistry(DATABASE_PATH)
+
+
+class DatasetRegistration(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+
+
+def validate_filename(filename: str) -> Path:
+    if Path(filename).name != filename or filename in {".", ".."}:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+
+    if not filename.lower().endswith(".csv"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only CSV files are supported",
+        )
+
+    file_path = DATA_DIR / filename
+
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Dataset file not found")
+
+    return file_path
+
+
+def latest_or_none(series: pd.Series) -> float | None:
+    value = series.iloc[-1]
+    return None if pd.isna(value) else float(value)
+
+
+@router.post("/register")
+def register_dataset(request: DatasetRegistration):
+    file_path = validate_filename(request.filename)
+    filename = request.filename
+
+    try:
+        dataframe = load_ohlcv_csv(file_path)
+
+        dataset_id = registry.register_dataset(
+            file_path=file_path,
+            row_count=len(dataframe),
+            start_date=dataframe["date"].min().isoformat(),
+            end_date=dataframe["date"].max().isoformat(),
+        )
+
+        return {
+            "message": "Dataset registered successfully",
+            "dataset_id": dataset_id,
+            "filename": filename,
+            "row_count": len(dataframe),
+        }
+
+    except DatasetValidationError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.get("/")
+def list_datasets():
+    return {"datasets": registry.list_datasets()}
+
+
+@router.get("/{filename}/analytics")
+def analyse_dataset(
+    filename: str,
+    window: int = Query(default=20, ge=2, le=500),
+):
+    file_path = validate_filename(filename)
+
+    try:
+        dataframe = load_ohlcv_csv(file_path)
+        prices = dataframe["close"]
+
+        if len(prices) < 2:
+            raise HTTPException(
+                status_code=422,
+                detail="At least two price observations are required",
+            )
+
+        summary = calculate_summary(prices)
+        cumulative_returns = calculate_cumulative_returns(prices)
+        sma = calculate_sma(prices, window)
+        ema = calculate_ema(prices, window)
+        volatility = calculate_volatility(prices, window)
+
+        return {
+            "filename": filename,
+            "window": window,
+            "summary": summary,
+            "latest_indicators": {
+                "cumulative_return": latest_or_none(cumulative_returns),
+                "sma": latest_or_none(sma),
+                "ema": latest_or_none(ema),
+                "annualised_volatility": latest_or_none(volatility),
+            },
+        }
+
+    except DatasetValidationError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.get("/{filename}/risk")
+def analyse_dataset_risk(
+    filename: str,
+    periods_per_year: int = Query(default=252, ge=1, le=1000),
+    risk_free_rate: float = Query(default=0.0),
+):
+    file_path = validate_filename(filename)
+
+    try:
+        dataframe = load_ohlcv_csv(file_path)
+        prices = dataframe["close"]
+
+        if len(prices) < 2:
+            raise HTTPException(
+                status_code=422,
+                detail="At least two price observations are required",
+            )
+
+        returns = prices.pct_change(fill_method=None).dropna()
+
+        return {
+            "filename": filename,
+            "observations": len(returns),
+            "data_quality": {
+                "sufficient_observations": len(returns) >= 30,
+                "warning": (
+                    None
+                    if len(returns) >= 30
+                    else (
+                        "Fewer than 30 return observations. "
+                        "Annualised metrics may be unstable."
+                    )
+                ),
+            },
+            "assumptions": {
+                "periods_per_year": periods_per_year,
+                "annual_risk_free_rate": risk_free_rate,
+            },
+            "risk_metrics": {
+                "maximum_drawdown": calculate_maximum_drawdown(returns),
+                "sharpe_ratio": calculate_sharpe_ratio(
+                    returns,
+                    risk_free_rate,
+                    periods_per_year,
+                ),
+                "sortino_ratio": calculate_sortino_ratio(
+                    returns,
+                    risk_free_rate,
+                    periods_per_year,
+                ),
+                "calmar_ratio": calculate_calmar_ratio(
+                    returns,
+                    periods_per_year,
+                ),
+            },
+        }
+
+    except DatasetValidationError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error

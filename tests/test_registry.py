@@ -53,3 +53,54 @@ def test_missing_file_is_rejected(tmp_path):
         pass
     else:
         raise AssertionError("Missing file should be rejected")
+
+
+def test_non_positive_row_count_is_rejected(tmp_path):
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_text("sample data")
+
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+
+    for row_count in [0, -1]:
+        try:
+            registry.register_dataset(
+                csv_file,
+                row_count=row_count,
+                start_date="2026-01-01",
+                end_date="2026-01-01",
+            )
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Non-positive row count should be rejected")
+
+
+def test_reversed_date_range_is_rejected(tmp_path):
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_text("sample data")
+
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+
+    try:
+        registry.register_dataset(
+            csv_file,
+            row_count=2,
+            start_date="2026-02-01",
+            end_date="2026-01-01",
+        )
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Reversed date range should be rejected")
+
+
+def test_invalid_date_format_is_rejected(tmp_path):
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_text("sample data")
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    try:
+        registry.register_dataset(csv_file, row_count=1, start_date="not-a-date", end_date="2026-01-01")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Invalid date format should be rejected")

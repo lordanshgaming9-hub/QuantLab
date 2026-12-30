@@ -52,6 +52,26 @@ class DatasetRegistry:
         if row_count <= 0:
             raise ValueError("row_count must be positive")
 
+        try:
+            start = datetime.fromisoformat(start_date)
+            end = datetime.fromisoformat(end_date)
+
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=UTC)
+            else:
+                start = start.astimezone(UTC)
+
+            if end.tzinfo is None:
+                end = end.replace(tzinfo=UTC)
+            else:
+                end = end.astimezone(UTC)
+
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise ValueError("Dates must be valid ISO 8601 strings") from exc
+
+        if start > end:
+            raise ValueError("start_date cannot be later than end_date")
+
         file_hash = self.calculate_hash(path)
         imported_at = datetime.now(UTC).isoformat()
 

@@ -280,6 +280,36 @@ def test_modified_registered_dataset_returns_conflict(
     assert response.status_code == 409
 
 
+def test_dataset_integrity_storage_error_returns_500(tmp_path, monkeypatch):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    monkeypatch.setattr(datasets, "registry", registry)
+    csv_file = data_dir / "sample.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,110,95,105,1000\n"
+        "2026-01-02,105,115,100,110,1200\n"
+    )
+    registration = client.post("/datasets/register", json={"filename": "sample.csv"})
+    assert registration.status_code == 200
+
+    def fail_hash(path):
+        raise OSError("disk failure")
+
+    monkeypatch.setattr(registry, "calculate_hash", fail_hash)
+
+    response = TestClient(app, raise_server_exceptions=False).get(
+        "/datasets/sample.csv/analytics"
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "Dataset integrity verification failed due to an internal storage error"
+    )
+
+
 def test_unchanged_registered_dataset_allows_analysis(tmp_path, monkeypatch):
     data_dir = tmp_path / "raw"
     data_dir.mkdir()

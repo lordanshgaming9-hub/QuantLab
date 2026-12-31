@@ -61,10 +61,17 @@ def validate_filename(filename: str) -> Path:
 
 
 def verify_dataset_integrity(filename: str, file_path: Path) -> None:
-    registered = registry.find_by_filename(filename)
-    if registered is None:
-        return
-    current_hash = registry.calculate_hash(file_path)
+    try:
+        registered = registry.find_by_filename(filename)
+        if registered is None:
+            return
+        current_hash = registry.calculate_hash(file_path)
+    except (OSError, sqlite3.Error) as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Dataset integrity verification failed due to an internal storage error",
+        ) from error
+
     if current_hash != registered["file_hash"]:
         raise HTTPException(
             status_code=409,

@@ -1,3 +1,4 @@
+import sqlite3
 from dataclasses import asdict
 from typing import Any
 
@@ -36,16 +37,20 @@ def create_experiment(request: ExperimentRequest):
 
     except (ValueError, TypeError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    except sqlite3.Error as error:
+        raise HTTPException(
+            status_code=500, detail="Experiment storage operation failed"
+        ) from error
 
 
 @router.get("/")
 def list_experiments():
-    return {
-        "experiments": [
-            asdict(experiment)
-            for experiment in registry.list_experiments()
-        ]
-    }
+    try:
+        return {"experiments": [asdict(experiment) for experiment in registry.list_experiments()]}
+    except sqlite3.Error as error:
+        raise HTTPException(
+            status_code=500, detail="Experiment storage operation failed"
+        ) from error
 
 
 @router.get("/{experiment_id}")
@@ -56,7 +61,12 @@ def get_experiment(experiment_id: int):
             detail="Experiment ID must be positive",
         )
 
-    result = registry.find_by_id(experiment_id)
+    try:
+        result = registry.find_by_id(experiment_id)
+    except sqlite3.Error as error:
+        raise HTTPException(
+            status_code=500, detail="Experiment storage operation failed"
+        ) from error
 
     if result is None:
         raise HTTPException(

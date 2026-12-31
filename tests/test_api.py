@@ -102,9 +102,7 @@ def test_dataset_analytics(tmp_path, monkeypatch):
         "2026-01-03,105,115,103,110,1400\n"
     )
 
-    response = client.get(
-        "/datasets/analytics.csv/analytics?window=2"
-    )
+    response = client.get("/datasets/analytics.csv/analytics?window=2")
 
     assert response.status_code == 200
 
@@ -158,9 +156,7 @@ def test_dataset_risk_endpoint(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("risk_free_rate", ["nan", "inf", "-inf"])
 def test_dataset_risk_rejects_non_finite_risk_free_rate(risk_free_rate):
-    response = client.get(
-        f"/datasets/risk.csv/risk?risk_free_rate={risk_free_rate}"
-    )
+    response = client.get(f"/datasets/risk.csv/risk?risk_free_rate={risk_free_rate}")
     assert response.status_code == 422
 
 
@@ -183,10 +179,7 @@ def test_dataset_risk_insufficient_observations(tmp_path, monkeypatch):
     monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
 
     csv_file = data_dir / "single.csv"
-    csv_file.write_text(
-        "date,open,high,low,close,volume\n"
-        "2026-01-01,100,105,95,100,1000\n"
-    )
+    csv_file.write_text("date,open,high,low,close,volume\n2026-01-01,100,105,95,100,1000\n")
 
     response = client.get("/datasets/single.csv/risk")
 
@@ -207,10 +200,7 @@ def test_dataset_risk_custom_assumptions(tmp_path, monkeypatch):
         "2026-01-03,105,115,103,110,1400\n"
     )
 
-    response = client.get(
-        "/datasets/custom.csv/risk"
-        "?periods_per_year=365&risk_free_rate=0.04"
-    )
+    response = client.get("/datasets/custom.csv/risk?periods_per_year=365&risk_free_rate=0.04")
 
     assert response.status_code == 200
 
@@ -228,10 +218,7 @@ def test_duplicate_dataset_registration(tmp_path, monkeypatch):
     monkeypatch.setattr(datasets, "registry", registry)
 
     csv_file = data_dir / "sample.csv"
-    csv_file.write_text(
-        "date,open,high,low,close,volume\n"
-        "2026-01-01,100,110,95,105,1000\n"
-    )
+    csv_file.write_text("date,open,high,low,close,volume\n2026-01-01,100,110,95,105,1000\n")
 
     first = client.post("/datasets/register", json={"filename": "sample.csv"})
     second = client.post("/datasets/register", json={"filename": "sample.csv"})
@@ -251,15 +238,11 @@ def test_duplicate_dataset_registration(tmp_path, monkeypatch):
         "/datasets/sample.csv/risk",
     ],
 )
-def test_modified_registered_dataset_returns_conflict(
-    tmp_path, monkeypatch, endpoint
-):
+def test_modified_registered_dataset_returns_conflict(tmp_path, monkeypatch, endpoint):
     data_dir = tmp_path / "raw"
     data_dir.mkdir()
     monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
-    monkeypatch.setattr(
-        datasets, "registry", DatasetRegistry(tmp_path / "quantlab.db")
-    )
+    monkeypatch.setattr(datasets, "registry", DatasetRegistry(tmp_path / "quantlab.db"))
 
     csv_file = data_dir / "sample.csv"
     csv_file.write_text(
@@ -269,12 +252,12 @@ def test_modified_registered_dataset_returns_conflict(
         "2026-01-03,110,120,105,115,1400\n"
     )
 
-    registration = client.post(
-        "/datasets/register", json={"filename": "sample.csv"}
-    )
+    registration = client.post("/datasets/register", json={"filename": "sample.csv"})
     assert registration.status_code == 200
 
-    csv_file.write_text(csv_file.read_text().replace("110,120,105,115,1400", "110,121,105,115,1400"))
+    csv_file.write_text(
+        csv_file.read_text().replace("110,120,105,115,1400", "110,121,105,115,1400")
+    )
 
     response = client.get(endpoint)
     assert response.status_code == 409
@@ -300,9 +283,7 @@ def test_dataset_integrity_storage_error_returns_500(tmp_path, monkeypatch):
 
     monkeypatch.setattr(registry, "calculate_hash", fail_hash)
 
-    response = TestClient(app, raise_server_exceptions=False).get(
-        "/datasets/sample.csv/analytics"
-    )
+    response = TestClient(app, raise_server_exceptions=False).get("/datasets/sample.csv/analytics")
 
     assert response.status_code == 500
     assert response.json()["detail"] == (
@@ -314,9 +295,7 @@ def test_unchanged_registered_dataset_allows_analysis(tmp_path, monkeypatch):
     data_dir = tmp_path / "raw"
     data_dir.mkdir()
     monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
-    monkeypatch.setattr(
-        datasets, "registry", DatasetRegistry(tmp_path / "quantlab.db")
-    )
+    monkeypatch.setattr(datasets, "registry", DatasetRegistry(tmp_path / "quantlab.db"))
 
     csv_file = data_dir / "sample.csv"
     csv_file.write_text(
@@ -326,9 +305,7 @@ def test_unchanged_registered_dataset_allows_analysis(tmp_path, monkeypatch):
         "2026-01-03,110,120,105,115,1400\n"
     )
 
-    registration = client.post(
-        "/datasets/register", json={"filename": "sample.csv"}
-    )
+    registration = client.post("/datasets/register", json={"filename": "sample.csv"})
     assert registration.status_code == 200
 
     analytics = client.get("/datasets/sample.csv/analytics")
@@ -383,10 +360,7 @@ def test_identical_content_under_different_filenames(tmp_path, monkeypatch):
     registry = DatasetRegistry(tmp_path / "quantlab.db")
     monkeypatch.setattr(datasets, "registry", registry)
 
-    content = (
-        "date,open,high,low,close,volume\n"
-        "2026-01-01,100,110,95,105,1000\n"
-    )
+    content = "date,open,high,low,close,volume\n2026-01-01,100,110,95,105,1000\n"
 
     (data_dir / "first.csv").write_text(content)
     (data_dir / "second.csv").write_text(content)
@@ -497,15 +471,11 @@ def test_download_historical_dataset_versions(tmp_path, monkeypatch):
 
     first_content = "version one\n"
     csv_file.write_text(first_content)
-    registry.register_dataset(
-        csv_file, 1, "2026-01-01", "2026-01-01"
-    )
+    registry.register_dataset(csv_file, 1, "2026-01-01", "2026-01-01")
 
     second_content = "version two\n"
     csv_file.write_text(second_content)
-    registry.register_dataset(
-        csv_file, 1, "2026-01-01", "2026-01-02"
-    )
+    registry.register_dataset(csv_file, 1, "2026-01-01", "2026-01-02")
 
     first = client.get("/datasets/history.csv/versions/1/download")
     second = client.get("/datasets/history.csv/versions/2/download")
@@ -530,9 +500,7 @@ def test_download_missing_dataset_snapshot_returns_404(tmp_path, monkeypatch):
 
     csv_file = tmp_path / "history.csv"
     csv_file.write_text("version one\n")
-    registry.register_dataset(
-        csv_file, 1, "2026-01-01", "2026-01-01"
-    )
+    registry.register_dataset(csv_file, 1, "2026-01-01", "2026-01-01")
 
     snapshot_store.snapshot_path("history.csv", 1).unlink()
 
@@ -553,13 +521,9 @@ def test_download_corrupted_dataset_snapshot_returns_409(tmp_path, monkeypatch):
 
     csv_file = tmp_path / "history.csv"
     csv_file.write_text("version one\n")
-    registry.register_dataset(
-        csv_file, 1, "2026-01-01", "2026-01-01"
-    )
+    registry.register_dataset(csv_file, 1, "2026-01-01", "2026-01-01")
 
-    snapshot_store.snapshot_path("history.csv", 1).write_text(
-        "corrupted content\n"
-    )
+    snapshot_store.snapshot_path("history.csv", 1).write_text("corrupted content\n")
 
     response = client.get("/datasets/history.csv/versions/1/download")
 
@@ -594,12 +558,8 @@ def test_get_derived_dataset_lineage(tmp_path, monkeypatch):
     parent_b.write_text("parent b")
     child.write_text("derived data")
 
-    parent_a_id = registry.register_dataset(
-        parent_a, 1, "2026-01-01", "2026-01-01"
-    )
-    parent_b_id = registry.register_dataset(
-        parent_b, 1, "2026-01-01", "2026-01-02"
-    )
+    parent_a_id = registry.register_dataset(parent_a, 1, "2026-01-01", "2026-01-01")
+    parent_b_id = registry.register_dataset(parent_b, 1, "2026-01-01", "2026-01-02")
     child_id = registry.register_derived_dataset(
         child,
         2,
@@ -631,9 +591,7 @@ def test_get_regular_dataset_lineage_returns_404(tmp_path, monkeypatch):
 
     source = tmp_path / "source.csv"
     source.write_text("source data")
-    dataset_id = registry.register_dataset(
-        source, 1, "2026-01-01", "2026-01-01"
-    )
+    dataset_id = registry.register_dataset(source, 1, "2026-01-01", "2026-01-01")
 
     response = client.get(f"/datasets/id/{dataset_id}/lineage")
 
@@ -734,6 +692,42 @@ def test_experiment_api_rejects_unknown_dataset(tmp_path, monkeypatch):
     )
 
     assert response.status_code == 422
+
+
+def test_experiment_api_storage_errors_return_500(tmp_path, monkeypatch):
+    import sqlite3
+
+    from quantlab.api import experiments
+    from quantlab.database.experiments import ExperimentRegistry
+
+    database_path = tmp_path / "quantlab.db"
+    DatasetRegistry(database_path)
+    registry = ExperimentRegistry(database_path)
+    monkeypatch.setattr(experiments, "registry", registry)
+
+    def fail(*args, **kwargs):
+        raise sqlite3.OperationalError("disk failure")
+
+    monkeypatch.setattr(registry, "create_experiment", fail)
+    payload = {
+        "name": "Storage Failure Test",
+        "dataset_id": 1,
+        "feature_config": {},
+        "strategy_config": {},
+    }
+    response = client.post("/experiments/", json=payload)
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Experiment storage operation failed"
+
+    monkeypatch.setattr(registry, "list_experiments", fail)
+    response = client.get("/experiments/")
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Experiment storage operation failed"
+
+    monkeypatch.setattr(registry, "find_by_id", fail)
+    response = client.get("/experiments/1")
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Experiment storage operation failed"
 
 
 def test_dashboard_page():

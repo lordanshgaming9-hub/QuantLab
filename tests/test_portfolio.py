@@ -37,9 +37,9 @@ def test_portfolio_returns(asset_returns, weights):
 def test_portfolio_cumulative_returns(asset_returns, weights):
     result = calculate_portfolio_cumulative_returns(asset_returns, weights)
 
-    expected = (
-        (1 + calculate_portfolio_returns(asset_returns, weights)).cumprod() - 1
-    ).rename("cumulative_return")
+    expected = ((1 + calculate_portfolio_returns(asset_returns, weights)).cumprod() - 1).rename(
+        "cumulative_return"
+    )
 
     pd.testing.assert_series_equal(result, expected)
 
@@ -211,27 +211,21 @@ def test_constant_asset_returns():
 
 
 def test_non_finite_weights_rejected(asset_returns):
-    weights = pd.Series(
-        {"asset_a": np.inf, "asset_b": 0.0}
-    )
+    weights = pd.Series({"asset_a": np.inf, "asset_b": 0.0})
 
     with pytest.raises(ValueError):
         calculate_portfolio_returns(asset_returns, weights)
 
 
 def test_boolean_weights_rejected(asset_returns):
-    weights = pd.Series(
-        {"asset_a": True, "asset_b": False}
-    )
+    weights = pd.Series({"asset_a": True, "asset_b": False})
 
     with pytest.raises(TypeError):
         calculate_portfolio_returns(asset_returns, weights)
 
 
 def test_single_asset_portfolio():
-    returns = pd.DataFrame(
-        {"asset_a": [0.02, -0.01, 0.03, 0.01]}
-    )
+    returns = pd.DataFrame({"asset_a": [0.02, -0.01, 0.03, 0.01]})
     weights = pd.Series({"asset_a": 1.0})
 
     result = calculate_portfolio_returns(returns, weights)
@@ -243,14 +237,10 @@ def test_single_asset_portfolio():
 
 
 def test_single_asset_volatility():
-    returns = pd.DataFrame(
-        {"asset_a": [0.02, -0.01, 0.03, 0.01]}
-    )
+    returns = pd.DataFrame({"asset_a": [0.02, -0.01, 0.03, 0.01]})
     weights = pd.Series({"asset_a": 1.0})
 
-    result = calculate_portfolio_volatility(
-        returns, weights, periods_per_year=252
-    )
+    result = calculate_portfolio_volatility(returns, weights, periods_per_year=252)
 
     expected = returns["asset_a"].std(ddof=1) * np.sqrt(252)
 
@@ -275,13 +265,10 @@ def test_missing_asset_label_rejected():
     "periods_per_year",
     [True, False, 0, -1, 252.5, "252"],
 )
-def test_invalid_volatility_annualisation_rejected(
-    asset_returns, weights, periods_per_year
-):
+def test_invalid_volatility_annualisation_rejected(asset_returns, weights, periods_per_year):
     expected_error = (
         ValueError
-        if isinstance(periods_per_year, int)
-        and not isinstance(periods_per_year, bool)
+        if isinstance(periods_per_year, int) and not isinstance(periods_per_year, bool)
         else TypeError
     )
 
@@ -297,13 +284,10 @@ def test_invalid_volatility_annualisation_rejected(
     "periods_per_year",
     [True, False, 0, -1, 252.5, "252"],
 )
-def test_invalid_covariance_annualisation_rejected(
-    asset_returns, periods_per_year
-):
+def test_invalid_covariance_annualisation_rejected(asset_returns, periods_per_year):
     expected_error = (
         ValueError
-        if isinstance(periods_per_year, int)
-        and not isinstance(periods_per_year, bool)
+        if isinstance(periods_per_year, int) and not isinstance(periods_per_year, bool)
         else TypeError
     )
 
@@ -312,3 +296,26 @@ def test_invalid_covariance_annualisation_rejected(
             asset_returns,
             periods_per_year=periods_per_year,
         )
+
+
+def test_cumulative_returns_reject_overflow():
+    returns = pd.DataFrame({"asset_a": [1e308, 1e308]})
+    weights = pd.Series({"asset_a": 1.0})
+
+    with pytest.raises(ValueError, match="finite"):
+        calculate_portfolio_cumulative_returns(returns, weights)
+
+
+def test_portfolio_volatility_rejects_overflow():
+    returns = pd.DataFrame({"asset_a": [1e308, 0.0]})
+    weights = pd.Series({"asset_a": 1.0})
+
+    with pytest.raises(ValueError, match="finite"):
+        calculate_portfolio_volatility(returns, weights)
+
+
+def test_covariance_matrix_rejects_overflow():
+    returns = pd.DataFrame({"asset_a": [1e308, 0.0]})
+
+    with pytest.raises(ValueError, match="finite"):
+        calculate_covariance_matrix(returns)

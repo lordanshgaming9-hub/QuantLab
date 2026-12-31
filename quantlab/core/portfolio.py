@@ -22,8 +22,7 @@ def _validate_returns(returns: pd.DataFrame) -> pd.DataFrame:
         raise ValueError("Return index must be unique")
 
     if not all(
-        pd.api.types.is_numeric_dtype(dtype)
-        and not pd.api.types.is_bool_dtype(dtype)
+        pd.api.types.is_numeric_dtype(dtype) and not pd.api.types.is_bool_dtype(dtype)
         for dtype in returns.dtypes
     ):
         raise TypeError("All asset returns must be numeric and non-boolean")
@@ -55,9 +54,8 @@ def _validate_weights(
     if set(weights.index) != set(assets):
         raise ValueError("Weights must match the return asset names")
 
-    if (
-        not pd.api.types.is_numeric_dtype(weights.dtype)
-        or pd.api.types.is_bool_dtype(weights.dtype)
+    if not pd.api.types.is_numeric_dtype(weights.dtype) or pd.api.types.is_bool_dtype(
+        weights.dtype
     ):
         raise TypeError("Weights must be numeric and non-boolean")
 
@@ -93,9 +91,13 @@ def calculate_portfolio_cumulative_returns(
     """Calculate compounded cumulative portfolio returns."""
     portfolio_returns = calculate_portfolio_returns(asset_returns, weights)
 
-    return (
-        (1 + portfolio_returns).cumprod() - 1
-    ).rename("cumulative_return")
+    with np.errstate(over="ignore", invalid="ignore"):
+        cumulative_returns = (1 + portfolio_returns).cumprod() - 1
+
+    if not np.isfinite(cumulative_returns.to_numpy(dtype=float)).all():
+        raise ValueError("Cumulative portfolio returns must be finite")
+
+    return cumulative_returns.rename("cumulative_return")
 
 
 def calculate_portfolio_volatility(
@@ -107,9 +109,7 @@ def calculate_portfolio_volatility(
     asset_returns = _validate_returns(asset_returns)
     weights = _validate_weights(weights, asset_returns.columns)
 
-    if isinstance(periods_per_year, bool) or not isinstance(
-        periods_per_year, int
-    ):
+    if isinstance(periods_per_year, bool) or not isinstance(periods_per_year, int):
         raise TypeError("Periods per year must be an integer")
 
     if periods_per_year <= 0:
@@ -118,9 +118,14 @@ def calculate_portfolio_volatility(
     covariance = asset_returns.cov().to_numpy()
     weight_values = weights.to_numpy()
 
-    variance = weight_values @ covariance @ weight_values
+    with np.errstate(over="ignore", invalid="ignore"):
+        variance = weight_values @ covariance @ weight_values
+        volatility = np.sqrt(max(variance, 0.0) * periods_per_year)
 
-    return float(np.sqrt(max(variance, 0.0) * periods_per_year))
+    if not np.isfinite([variance, volatility]).all():
+        raise ValueError("Portfolio volatility must be finite")
+
+    return float(volatility)
 
 
 def calculate_correlation_matrix(
@@ -139,12 +144,16 @@ def calculate_covariance_matrix(
     """Calculate annualised asset return covariance."""
     asset_returns = _validate_returns(asset_returns)
 
-    if isinstance(periods_per_year, bool) or not isinstance(
-        periods_per_year, int
-    ):
+    if isinstance(periods_per_year, bool) or not isinstance(periods_per_year, int):
         raise TypeError("Periods per year must be an integer")
 
     if periods_per_year <= 0:
         raise ValueError("Periods per year must be positive")
 
-    return asset_returns.cov() * periods_per_year
+    with np.errstate(over="ignore", invalid="ignore"):
+        covariance = asset_returns.cov() * periods_per_year
+
+    if not np.isfinite(covariance.to_numpy(dtype=float)).all():
+        raise ValueError("Covariance matrix must be finite")
+
+    return covariance

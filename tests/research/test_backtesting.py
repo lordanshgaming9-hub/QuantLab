@@ -219,3 +219,15 @@ def test_missing_timestamps_are_rejected():
 
     with pytest.raises(ValueError, match="missing values"):
         run_backtest(data, signals)
+
+
+def test_backtest_rejects_equity_curve_overflow():
+    index = pd.date_range("2025-01-01", periods=5, freq="D")
+    data = pd.DataFrame(
+        {"close": [1e-150, 1e150, 1e-150, 1e150, 1e-150]},
+        index=index,
+    )
+    signals = pd.Series([1.0, 0.0, 1.0, 0.0, 0.0], index=index)
+
+    with pytest.raises(ValueError, match="finite"):
+        run_backtest(data, signals)

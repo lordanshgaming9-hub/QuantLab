@@ -111,7 +111,14 @@ def run_backtest(
             "Strategy returns must remain above -100%"
         )
 
-    equity = (1 + strategy_returns).cumprod()
+    with np.errstate(over="ignore", invalid="ignore"):
+        equity = (1 + strategy_returns).cumprod()
+
+    if not np.isfinite(equity.to_numpy(dtype=float)).all():
+        raise ValueError("Equity curve must be finite")
+
+    if not np.isfinite(equity.to_numpy(dtype=float)).all():
+        raise ValueError("Equity curve must be finite")
     running_peak = equity.cummax().clip(lower=1.0)
     drawdown = equity / running_peak - 1.0
 

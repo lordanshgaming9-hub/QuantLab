@@ -14,7 +14,7 @@ from quantlab.database.registry import DatasetRegistry
 def create_registered_dataset(tmp_path):
     source = tmp_path / "sample.csv"
     source.write_text(
-        "timestamp,open,high,low,close,volume\n"
+        "date,open,high,low,close,volume\n"
         "2026-01-01,10,12,9,11,100\n"
         "2026-01-02,11,13,10,12,150\n",
         encoding="utf-8",

@@ -1,4 +1,5 @@
 import hashlib
+import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +13,9 @@ class DatasetRegistry:
         self._create_table()
 
     def _connect(self):
-        return sqlite3.connect(self.database_path)
+        connection = sqlite3.connect(self.database_path)
+        connection.execute('PRAGMA foreign_keys = ON')
+        return connection
 
     def _create_table(self):
         with self._connect() as connection:
@@ -26,6 +29,13 @@ class DatasetRegistry:
                     end_date TEXT NOT NULL,
                     imported_at TEXT NOT NULL,
                     version INTEGER NOT NULL DEFAULT 1
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS dataset_provenance (
+                    dataset_id INTEGER PRIMARY KEY,
+                    source_manifest_json TEXT NOT NULL,
+                    FOREIGN KEY(dataset_id) REFERENCES datasets(id) ON DELETE CASCADE
                 )
             """)
             columns = {row[1] for row in connection.execute("PRAGMA table_info(datasets)").fetchall()}
@@ -54,7 +64,18 @@ class DatasetRegistry:
         row_count: int,
         start_date: str,
         end_date: str,
+        *,
+        source_manifest: dict | None = None,
     ) -> int:
+        if source_manifest is not None:
+            if not isinstance(source_manifest, dict):
+                raise TypeError("source_manifest must be a dictionary")
+            try:
+                source_manifest_json = json.dumps(source_manifest, sort_keys=True)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("source_manifest must be JSON-serializable") from exc
+        else:
+            source_manifest_json = None
         path = Path(file_path)
 
         if not path.is_file():
@@ -128,6 +149,11 @@ class DatasetRegistry:
                 )
 
                 dataset_id = cursor.lastrowid
+                if source_manifest_json is not None:
+                    connection.execute(
+                        "INSERT INTO dataset_provenance (dataset_id, source_manifest_json) VALUES (?, ?)",
+                        (dataset_id, source_manifest_json),
+                    )
 
             return dataset_id
 
@@ -203,3 +229,12 @@ class DatasetRegistry:
                 (filename, version),
             ).fetchone()
         return dict(row) if row is not None else None
+
+
+    def find_source_provenance(self, dataset_id: int) -> dict | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT source_manifest_json FROM dataset_provenance WHERE dataset_id = ?",
+                (dataset_id,),
+            ).fetchone()
+        return json.loads(row[0]) if row is not None else None

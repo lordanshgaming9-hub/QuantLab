@@ -322,3 +322,76 @@ def test_database_failure_rolls_back_new_snapshot(tmp_path):
 
     assert not store.snapshot_path("sample.csv", 1).exists()
     assert registry.list_datasets() == []
+
+
+def test_register_dataset_stores_source_provenance(tmp_path):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,110,95,105,1000\n"
+    )
+    manifest = {
+        "format": "quantlab-dataset-export",
+        "format_version": 1,
+        "dataset": {
+            "filename": "sample.csv",
+            "version": 2,
+            "registry_id": 7,
+            "sha256": registry.calculate_hash(csv_file),
+            "row_count": 1,
+            "start_date": "2026-01-01",
+            "end_date": "2026-01-01",
+            "imported_at": "2026-01-01T00:00:00+00:00",
+        },
+        "exported_at": "2026-01-02T00:00:00+00:00",
+    }
+
+    dataset_id = registry.register_dataset(
+        csv_file,
+        1,
+        "2026-01-01",
+        "2026-01-01",
+        source_manifest=manifest,
+    )
+
+    assert registry.find_source_provenance(dataset_id) == manifest
+
+
+def test_provenance_failure_rolls_back_dataset_and_snapshot(tmp_path):
+    import sqlite3
+
+    import pytest
+
+    from quantlab.data.snapshots import DatasetSnapshotStore
+
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,110,95,105,1000\n"
+    )
+
+    database = tmp_path / "quantlab.db"
+    store = DatasetSnapshotStore(tmp_path / "versions")
+    registry = DatasetRegistry(database, snapshot_store=store)
+
+    with sqlite3.connect(database) as connection:
+        connection.execute("""
+            CREATE TRIGGER reject_provenance_insert
+            BEFORE INSERT ON dataset_provenance
+            BEGIN
+                SELECT RAISE(ABORT, 'forced provenance failure');
+            END
+        """)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        registry.register_dataset(
+            csv_file,
+            1,
+            "2026-01-01",
+            "2026-01-01",
+            source_manifest={"format": "quantlab-dataset-export"},
+        )
+
+    assert registry.list_datasets() == []
+    assert not store.snapshot_path("sample.csv", 1).exists()

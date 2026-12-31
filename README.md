@@ -60,7 +60,6 @@ Interactive API documentation is available at `/docs` when the local server is r
 - SciPy
 - FastAPI
 - Pydantic
-- SQLAlchemy
 - SQLite
 - Pytest
 - Ruff
@@ -115,6 +114,18 @@ Open the interactive documentation:
 
 `http://127.0.0.1:8000/docs`
 
+## Running QuantLab
+
+Start the local server:
+
+```bash
+uvicorn quantlab.api.main:app --host 127.0.0.1 --port 8000
+```
+
+- Dashboard: http://127.0.0.1:8000/dashboard
+- API documentation: http://127.0.0.1:8000/docs
+- Health check: http://127.0.0.1:8000/
+
 ## Running Tests
 
 ```bash
@@ -134,7 +145,7 @@ The project does not provide personalized investment recommendations or guarante
 
 The initial analytics, risk, portfolio, dataset registry, and REST API components have been implemented.
 
-Further development will focus on improving research workflows, documentation, reproducibility, and software quality.
+Completed capabilities include dataset versioning, import/export, lineage, research experiments, backtesting, portfolio optimisation, efficient frontier analysis, and a local research dashboard. Current development focuses on integration testing, reliability, documentation, and release hardening.
 
 ---
 

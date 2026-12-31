@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from quantlab.api.datasets import router as datasets_router
+from quantlab.api.experiments import router as experiments_router
 from quantlab.api.portfolio import router as portfolio_router
 
 app = FastAPI(
@@ -10,6 +11,7 @@ app = FastAPI(
 )
 
 app.include_router(datasets_router)
+app.include_router(experiments_router)
 app.include_router(portfolio_router)
 
 

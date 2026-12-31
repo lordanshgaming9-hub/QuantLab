@@ -575,3 +575,82 @@ def test_get_dataset_lineage_rejects_invalid_ids():
 
     response = client.get("/datasets/id/not-an-id/lineage")
     assert response.status_code == 422
+
+
+def test_experiment_api_endpoints(tmp_path, monkeypatch):
+    from quantlab.api import experiments
+    from quantlab.database.experiments import ExperimentRegistry
+
+    database_path = tmp_path / "quantlab.db"
+    datasets_registry = DatasetRegistry(database_path)
+    monkeypatch.setattr(
+        experiments,
+        "registry",
+        ExperimentRegistry(database_path),
+    )
+
+    source = tmp_path / "sample.csv"
+    source.write_text("date,close\n2026-01-01,100\n")
+
+    dataset_id = datasets_registry.register_dataset(
+        source,
+        row_count=1,
+        start_date="2026-01-01",
+        end_date="2026-01-01",
+    )
+
+    response = client.post(
+        "/experiments/",
+        json={
+            "name": "API Experiment",
+            "dataset_id": dataset_id,
+            "description": "API integration test",
+            "feature_config": {"sma_windows": [5, 10]},
+            "strategy_config": {"threshold": 0.02},
+            "code_version": "1.0.0",
+        },
+    )
+
+    assert response.status_code == 200
+    experiment = response.json()
+    assert experiment["name"] == "API Experiment"
+    assert experiment["dataset_id"] == dataset_id
+
+    experiment_id = experiment["id"]
+
+    listed = client.get("/experiments/")
+    assert listed.status_code == 200
+    assert len(listed.json()["experiments"]) == 1
+
+    retrieved = client.get(f"/experiments/{experiment_id}")
+    assert retrieved.status_code == 200
+    assert retrieved.json()["id"] == experiment_id
+
+    missing = client.get("/experiments/999")
+    assert missing.status_code == 404
+
+
+def test_experiment_api_rejects_unknown_dataset(tmp_path, monkeypatch):
+    from quantlab.api import experiments
+    from quantlab.database.experiments import ExperimentRegistry
+
+    database_path = tmp_path / "quantlab.db"
+    DatasetRegistry(database_path)
+
+    monkeypatch.setattr(
+        experiments,
+        "registry",
+        ExperimentRegistry(database_path),
+    )
+
+    response = client.post(
+        "/experiments/",
+        json={
+            "name": "Invalid Experiment",
+            "dataset_id": 999,
+            "feature_config": {},
+            "strategy_config": {},
+        },
+    )
+
+    assert response.status_code == 422

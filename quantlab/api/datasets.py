@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from quantlab.core.analytics import (
@@ -268,3 +269,63 @@ def get_dataset_version(filename: str, version: int):
         raise HTTPException(status_code=404, detail="Dataset version not found")
 
     return record
+
+
+
+@router.get("/{filename}/versions/{version}/download")
+def download_dataset_version(filename: str, version: int):
+    if Path(filename).name != filename or filename in {".", ".."}:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+
+    if not filename.lower().endswith(".csv"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only CSV files are supported",
+        )
+
+    if version < 1:
+        raise HTTPException(
+            status_code=422,
+            detail="Version must be at least 1",
+        )
+
+    record = registry.find_by_filename_and_version(filename, version)
+
+    if record is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Dataset version not found",
+        )
+
+    if registry.snapshot_store is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Dataset snapshot not found",
+        )
+
+    try:
+        snapshot_path = registry.snapshot_store.load_snapshot(
+            filename,
+            version,
+        )
+    except FileNotFoundError as error:
+        raise HTTPException(
+            status_code=404,
+            detail="Dataset snapshot not found",
+        ) from error
+
+    if not registry.snapshot_store.verify_snapshot(
+        filename,
+        version,
+        record["file_hash"],
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Dataset snapshot failed integrity verification",
+        )
+
+    return FileResponse(
+        path=snapshot_path,
+        media_type="text/csv",
+        filename=filename,
+    )

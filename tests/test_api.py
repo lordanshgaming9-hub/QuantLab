@@ -401,3 +401,102 @@ def test_dataset_version_must_be_positive():
     response = client.get("/datasets/history.csv/versions/0")
 
     assert response.status_code == 422
+
+
+def test_download_historical_dataset_versions(tmp_path, monkeypatch):
+    from quantlab.data.snapshots import DatasetSnapshotStore
+
+    snapshot_store = DatasetSnapshotStore(tmp_path / "versions")
+    registry = DatasetRegistry(
+        tmp_path / "quantlab.db",
+        snapshot_store=snapshot_store,
+    )
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    csv_file = tmp_path / "history.csv"
+
+    first_content = "version one\n"
+    csv_file.write_text(first_content)
+    registry.register_dataset(
+        csv_file, 1, "2026-01-01", "2026-01-01"
+    )
+
+    second_content = "version two\n"
+    csv_file.write_text(second_content)
+    registry.register_dataset(
+        csv_file, 1, "2026-01-01", "2026-01-02"
+    )
+
+    first = client.get("/datasets/history.csv/versions/1/download")
+    second = client.get("/datasets/history.csv/versions/2/download")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.text == first_content
+    assert second.text == second_content
+    assert first.headers["content-type"] == "text/csv; charset=utf-8"
+    assert 'filename="history.csv"' in first.headers["content-disposition"]
+
+
+def test_download_missing_dataset_snapshot_returns_404(tmp_path, monkeypatch):
+    from quantlab.data.snapshots import DatasetSnapshotStore
+
+    snapshot_store = DatasetSnapshotStore(tmp_path / "versions")
+    registry = DatasetRegistry(
+        tmp_path / "quantlab.db",
+        snapshot_store=snapshot_store,
+    )
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    csv_file = tmp_path / "history.csv"
+    csv_file.write_text("version one\n")
+    registry.register_dataset(
+        csv_file, 1, "2026-01-01", "2026-01-01"
+    )
+
+    snapshot_store.snapshot_path("history.csv", 1).unlink()
+
+    response = client.get("/datasets/history.csv/versions/1/download")
+
+    assert response.status_code == 404
+
+
+def test_download_corrupted_dataset_snapshot_returns_409(tmp_path, monkeypatch):
+    from quantlab.data.snapshots import DatasetSnapshotStore
+
+    snapshot_store = DatasetSnapshotStore(tmp_path / "versions")
+    registry = DatasetRegistry(
+        tmp_path / "quantlab.db",
+        snapshot_store=snapshot_store,
+    )
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    csv_file = tmp_path / "history.csv"
+    csv_file.write_text("version one\n")
+    registry.register_dataset(
+        csv_file, 1, "2026-01-01", "2026-01-01"
+    )
+
+    snapshot_store.snapshot_path("history.csv", 1).write_text(
+        "corrupted content\n"
+    )
+
+    response = client.get("/datasets/history.csv/versions/1/download")
+
+    assert response.status_code == 409
+    assert "integrity" in response.json()["detail"].lower()
+
+
+def test_download_unknown_dataset_version_returns_404(tmp_path, monkeypatch):
+    from quantlab.data.snapshots import DatasetSnapshotStore
+
+    snapshot_store = DatasetSnapshotStore(tmp_path / "versions")
+    registry = DatasetRegistry(
+        tmp_path / "quantlab.db",
+        snapshot_store=snapshot_store,
+    )
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    response = client.get("/datasets/history.csv/versions/99/download")
+
+    assert response.status_code == 404

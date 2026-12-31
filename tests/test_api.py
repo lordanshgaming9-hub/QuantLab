@@ -500,3 +500,78 @@ def test_download_unknown_dataset_version_returns_404(tmp_path, monkeypatch):
     response = client.get("/datasets/history.csv/versions/99/download")
 
     assert response.status_code == 404
+
+
+def test_get_derived_dataset_lineage(tmp_path, monkeypatch):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    parent_a = tmp_path / "parent_a.csv"
+    parent_b = tmp_path / "parent_b.csv"
+    child = tmp_path / "derived.csv"
+
+    parent_a.write_text("parent a")
+    parent_b.write_text("parent b")
+    child.write_text("derived data")
+
+    parent_a_id = registry.register_dataset(
+        parent_a, 1, "2026-01-01", "2026-01-01"
+    )
+    parent_b_id = registry.register_dataset(
+        parent_b, 1, "2026-01-01", "2026-01-02"
+    )
+    child_id = registry.register_derived_dataset(
+        child,
+        2,
+        "2026-01-01",
+        "2026-01-02",
+        parent_dataset_ids=[parent_a_id, parent_b_id],
+        transformation_name="merge_datasets",
+        transformation_version="1.0.0",
+        parameters={"method": "outer"},
+        code_version="abc123",
+    )
+
+    response = client.get(f"/datasets/id/{child_id}/lineage")
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["child_dataset_id"] == child_id
+    assert result["transformation_name"] == "merge_datasets"
+    assert result["parameters"] == {"method": "outer"}
+    assert [item["dataset_id"] for item in result["inputs"]] == [
+        parent_a_id,
+        parent_b_id,
+    ]
+
+
+def test_get_regular_dataset_lineage_returns_404(tmp_path, monkeypatch):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    source = tmp_path / "source.csv"
+    source.write_text("source data")
+    dataset_id = registry.register_dataset(
+        source, 1, "2026-01-01", "2026-01-01"
+    )
+
+    response = client.get(f"/datasets/id/{dataset_id}/lineage")
+
+    assert response.status_code == 404
+
+
+def test_get_unknown_dataset_lineage_returns_404(tmp_path, monkeypatch):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    response = client.get("/datasets/id/999/lineage")
+
+    assert response.status_code == 404
+
+
+def test_get_dataset_lineage_rejects_invalid_ids():
+    response = client.get("/datasets/id/0/lineage")
+    assert response.status_code == 422
+
+    response = client.get("/datasets/id/not-an-id/lineage")
+    assert response.status_code == 422

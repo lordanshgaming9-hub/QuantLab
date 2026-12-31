@@ -1,5 +1,7 @@
 import hashlib
 
+import pytest
+
 from quantlab.database.registry import DatasetRegistry
 
 
@@ -395,3 +397,168 @@ def test_provenance_failure_rolls_back_dataset_and_snapshot(tmp_path):
 
     assert registry.list_datasets() == []
     assert not store.snapshot_path("sample.csv", 1).exists()
+
+
+def test_register_derived_dataset_records_multiple_inputs(tmp_path):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+
+    parent_a = tmp_path / "source_a.csv"
+    parent_b = tmp_path / "source_b.csv"
+    child = tmp_path / "derived.csv"
+
+    parent_a.write_text("source a")
+    parent_b.write_text("source b")
+    child.write_text("derived data")
+
+    parent_a_id = registry.register_dataset(
+        parent_a, 1, "2026-01-01", "2026-01-01"
+    )
+    parent_b_id = registry.register_dataset(
+        parent_b, 1, "2026-01-01", "2026-01-02"
+    )
+
+    child_id = registry.register_derived_dataset(
+        child,
+        2,
+        "2026-01-01",
+        "2026-01-02",
+        parent_dataset_ids=[parent_a_id, parent_b_id],
+        transformation_name="merge_datasets",
+        transformation_version="1.0.0",
+        parameters={"method": "outer"},
+        code_version="abc123",
+    )
+
+    lineage = registry.find_dataset_lineage(child_id)
+
+    assert lineage is not None
+    assert lineage["child_dataset_id"] == child_id
+    assert lineage["transformation_name"] == "merge_datasets"
+    assert lineage["transformation_version"] == "1.0.0"
+    assert lineage["parameters"] == {"method": "outer"}
+    assert lineage["code_version"] == "abc123"
+    assert [item["dataset_id"] for item in lineage["inputs"]] == [
+        parent_a_id,
+        parent_b_id,
+    ]
+    assert [item["input_order"] for item in lineage["inputs"]] == [0, 1]
+
+
+def test_register_derived_dataset_rejects_invalid_parent_ids(tmp_path):
+    import pytest
+
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    child = tmp_path / "derived.csv"
+    child.write_text("derived data")
+
+    common = {
+        "file_path": child,
+        "row_count": 1,
+        "start_date": "2026-01-01",
+        "end_date": "2026-01-01",
+        "transformation_name": "test",
+        "transformation_version": "1",
+        "parameters": {},
+    }
+
+    invalid_parent_lists = [
+        [],
+        [999],
+        [1, 1],
+        [True],
+        [0],
+        [-1],
+    ]
+
+    for parent_ids in invalid_parent_lists:
+        with pytest.raises((TypeError, ValueError)):
+            registry.register_derived_dataset(
+                **common,
+                parent_dataset_ids=parent_ids,
+            )
+
+    with pytest.raises(TypeError):
+        registry.register_derived_dataset(
+            **common,
+            parent_dataset_ids="1",
+        )
+
+    assert registry.list_datasets() == []
+
+
+def test_find_dataset_lineage_returns_none_for_regular_dataset(tmp_path):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    source = tmp_path / "source.csv"
+    source.write_text("source data")
+
+    dataset_id = registry.register_dataset(
+        source, 1, "2026-01-01", "2026-01-01"
+    )
+
+    assert registry.find_dataset_lineage(dataset_id) is None
+
+
+def test_lineage_failure_rolls_back_dataset_and_snapshot(tmp_path):
+    import sqlite3
+
+    from quantlab.data.snapshots import DatasetSnapshotStore
+
+    database = tmp_path / "quantlab.db"
+    store = DatasetSnapshotStore(tmp_path / "versions")
+    registry = DatasetRegistry(database, snapshot_store=store)
+
+    parent = tmp_path / "parent.csv"
+    child = tmp_path / "child.csv"
+    parent.write_text("parent data")
+    child.write_text("child data")
+
+    parent_id = registry.register_dataset(
+        parent, 1, "2026-01-01", "2026-01-01"
+    )
+
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            CREATE TRIGGER reject_lineage_insert
+            BEFORE INSERT ON dataset_lineage_runs
+            BEGIN
+                SELECT RAISE(ABORT, 'forced lineage failure');
+            END
+            """
+        )
+
+    with pytest.raises(sqlite3.IntegrityError):
+        registry.register_derived_dataset(
+            child,
+            1,
+            "2026-01-01",
+            "2026-01-01",
+            parent_dataset_ids=[parent_id],
+            transformation_name="test",
+            transformation_version="1",
+            parameters={},
+        )
+
+    assert len(registry.list_datasets()) == 1
+    assert registry.find_dataset_lineage(parent_id) is None
+    assert not store.snapshot_path("child.csv", 1).exists()
+
+
+def test_register_derived_dataset_rejects_non_standard_json_numbers(tmp_path):
+    import math
+
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    source = tmp_path / "derived.csv"
+    source.write_text("derived data")
+
+    with pytest.raises(ValueError, match="JSON-serializable"):
+        registry.register_derived_dataset(
+            source,
+            1,
+            "2026-01-01",
+            "2026-01-01",
+            parent_dataset_ids=[1],
+            transformation_name="transform",
+            transformation_version="1.0",
+            parameters={"invalid": math.nan},
+        )

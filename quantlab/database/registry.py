@@ -38,6 +38,35 @@ class DatasetRegistry:
                     FOREIGN KEY(dataset_id) REFERENCES datasets(id) ON DELETE CASCADE
                 )
             """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS dataset_lineage_runs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    child_dataset_id INTEGER NOT NULL UNIQUE,
+                    transformation_name TEXT NOT NULL,
+                    transformation_version TEXT NOT NULL,
+                    parameters_json TEXT NOT NULL,
+                    code_version TEXT,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(child_dataset_id)
+                        REFERENCES datasets(id) ON DELETE CASCADE
+                )
+            """)
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS dataset_lineage_inputs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    run_id INTEGER NOT NULL,
+                    parent_dataset_id INTEGER NOT NULL,
+                    input_order INTEGER NOT NULL,
+                    FOREIGN KEY(run_id)
+                        REFERENCES dataset_lineage_runs(id) ON DELETE CASCADE,
+                    FOREIGN KEY(parent_dataset_id)
+                        REFERENCES datasets(id) ON DELETE RESTRICT,
+                    UNIQUE(run_id, parent_dataset_id),
+                    UNIQUE(run_id, input_order)
+                )
+            """)
+
             columns = {row[1] for row in connection.execute("PRAGMA table_info(datasets)").fetchall()}
             if "version" not in columns:
                 connection.execute("ALTER TABLE datasets ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
@@ -67,17 +96,110 @@ class DatasetRegistry:
         *,
         source_manifest: dict | None = None,
     ) -> int:
+        return self._register_dataset_transaction(
+            file_path=file_path,
+            row_count=row_count,
+            start_date=start_date,
+            end_date=end_date,
+            source_manifest=source_manifest,
+        )
+
+    def register_derived_dataset(
+        self,
+        file_path: str | Path,
+        row_count: int,
+        start_date: str,
+        end_date: str,
+        *,
+        parent_dataset_ids: list[int] | tuple[int, ...],
+        transformation_name: str,
+        transformation_version: str,
+        parameters: dict,
+        code_version: str | None = None,
+    ) -> int:
+        if not isinstance(parent_dataset_ids, (list, tuple)):
+            raise TypeError("parent_dataset_ids must be a list or tuple")
+
+        if not parent_dataset_ids:
+            raise ValueError("At least one parent dataset is required")
+
+        for dataset_id in parent_dataset_ids:
+            if (
+                isinstance(dataset_id, bool)
+                or not isinstance(dataset_id, int)
+                or dataset_id < 1
+            ):
+                raise ValueError("Parent dataset IDs must be positive integers")
+
+        if len(set(parent_dataset_ids)) != len(parent_dataset_ids):
+            raise ValueError("Parent dataset IDs must be unique")
+
+        if not isinstance(transformation_name, str) or not transformation_name.strip():
+            raise ValueError("transformation_name must be a non-empty string")
+
+        if (
+            not isinstance(transformation_version, str)
+            or not transformation_version.strip()
+        ):
+            raise ValueError("transformation_version must be a non-empty string")
+
+        if not isinstance(parameters, dict):
+            raise TypeError("parameters must be a dictionary")
+
+        if code_version is not None and not isinstance(code_version, str):
+            raise TypeError("code_version must be a string or None")
+
+        try:
+            parameters_json = json.dumps(
+                parameters,
+                sort_keys=True,
+                allow_nan=False,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("parameters must be JSON-serializable") from exc
+
+        lineage = {
+            "parent_dataset_ids": parent_dataset_ids,
+            "transformation_name": transformation_name,
+            "transformation_version": transformation_version,
+            "parameters_json": parameters_json,
+            "code_version": code_version,
+        }
+
+        return self._register_dataset_transaction(
+            file_path=file_path,
+            row_count=row_count,
+            start_date=start_date,
+            end_date=end_date,
+            lineage=lineage,
+        )
+
+    def _register_dataset_transaction(
+        self,
+        file_path: str | Path,
+        row_count: int,
+        start_date: str,
+        end_date: str,
+        *,
+        source_manifest: dict | None = None,
+        lineage: dict | None = None,
+    ) -> int:
         if source_manifest is not None:
             if not isinstance(source_manifest, dict):
                 raise TypeError("source_manifest must be a dictionary")
             try:
-                source_manifest_json = json.dumps(source_manifest, sort_keys=True)
+                source_manifest_json = json.dumps(
+                    source_manifest,
+                    sort_keys=True,
+                )
             except (TypeError, ValueError) as exc:
-                raise ValueError("source_manifest must be JSON-serializable") from exc
+                raise ValueError(
+                    "source_manifest must be JSON-serializable"
+                ) from exc
         else:
             source_manifest_json = None
-        path = Path(file_path)
 
+        path = Path(file_path)
         if not path.is_file():
             raise FileNotFoundError(path)
 
@@ -87,17 +209,14 @@ class DatasetRegistry:
         try:
             start = datetime.fromisoformat(start_date)
             end = datetime.fromisoformat(end_date)
-
             if start.tzinfo is None:
                 start = start.replace(tzinfo=UTC)
             else:
                 start = start.astimezone(UTC)
-
             if end.tzinfo is None:
                 end = end.replace(tzinfo=UTC)
             else:
                 end = end.astimezone(UTC)
-
         except (AttributeError, TypeError, ValueError) as exc:
             raise ValueError("Dates must be valid ISO 8601 strings") from exc
 
@@ -106,7 +225,6 @@ class DatasetRegistry:
 
         file_hash = self.calculate_hash(path)
         imported_at = datetime.now(UTC).isoformat()
-
         snapshot_path = None
         snapshot_created = False
 
@@ -114,8 +232,23 @@ class DatasetRegistry:
             with self._connect() as connection:
                 connection.execute("BEGIN IMMEDIATE")
 
+                if lineage is not None:
+                    for parent_id in lineage["parent_dataset_ids"]:
+                        parent = connection.execute(
+                            "SELECT 1 FROM datasets WHERE id = ?",
+                            (parent_id,),
+                        ).fetchone()
+                        if parent is None:
+                            raise ValueError(
+                                f"Parent dataset {parent_id} does not exist"
+                            )
+
                 version = connection.execute(
-                    "SELECT COALESCE(MAX(version), 0) + 1 FROM datasets WHERE filename = ?",
+                    """
+                    SELECT COALESCE(MAX(version), 0) + 1
+                    FROM datasets
+                    WHERE filename = ?
+                    """,
                     (path.name,),
                 ).fetchone()[0]
 
@@ -147,12 +280,56 @@ class DatasetRegistry:
                         version,
                     ),
                 )
-
                 dataset_id = cursor.lastrowid
+
                 if source_manifest_json is not None:
                     connection.execute(
-                        "INSERT INTO dataset_provenance (dataset_id, source_manifest_json) VALUES (?, ?)",
+                        """
+                        INSERT INTO dataset_provenance (
+                            dataset_id, source_manifest_json
+                        )
+                        VALUES (?, ?)
+                        """,
                         (dataset_id, source_manifest_json),
+                    )
+
+                if lineage is not None:
+                    run_cursor = connection.execute(
+                        """
+                        INSERT INTO dataset_lineage_runs (
+                            child_dataset_id,
+                            transformation_name,
+                            transformation_version,
+                            parameters_json,
+                            code_version,
+                            created_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            dataset_id,
+                            lineage["transformation_name"],
+                            lineage["transformation_version"],
+                            lineage["parameters_json"],
+                            lineage["code_version"],
+                            imported_at,
+                        ),
+                    )
+                    run_id = run_cursor.lastrowid
+
+                    connection.executemany(
+                        """
+                        INSERT INTO dataset_lineage_inputs (
+                            run_id, parent_dataset_id, input_order
+                        )
+                        VALUES (?, ?, ?)
+                        """,
+                        [
+                            (run_id, parent_id, order)
+                            for order, parent_id in enumerate(
+                                lineage["parent_dataset_ids"]
+                            )
+                        ],
                     )
 
             return dataset_id
@@ -230,6 +407,55 @@ class DatasetRegistry:
             ).fetchone()
         return dict(row) if row is not None else None
 
+
+    def find_dataset_lineage(self, dataset_id: int) -> dict | None:
+        if isinstance(dataset_id, bool) or not isinstance(dataset_id, int) or dataset_id < 1:
+            raise ValueError("dataset_id must be a positive integer")
+
+        with self._connect() as connection:
+            connection.row_factory = sqlite3.Row
+
+            run = connection.execute(
+                """
+                SELECT *
+                FROM dataset_lineage_runs
+                WHERE child_dataset_id = ?
+                """,
+                (dataset_id,),
+            ).fetchone()
+
+            if run is None:
+                return None
+
+            inputs = connection.execute(
+                """
+                SELECT
+                    inputs.input_order,
+                    datasets.id AS dataset_id,
+                    datasets.filename,
+                    datasets.file_hash,
+                    datasets.version,
+                    datasets.row_count,
+                    datasets.start_date,
+                    datasets.end_date
+                FROM dataset_lineage_inputs AS inputs
+                JOIN datasets ON datasets.id = inputs.parent_dataset_id
+                WHERE inputs.run_id = ?
+                ORDER BY inputs.input_order
+                """,
+                (run["id"],),
+            ).fetchall()
+
+        return {
+            "run_id": run["id"],
+            "child_dataset_id": run["child_dataset_id"],
+            "transformation_name": run["transformation_name"],
+            "transformation_version": run["transformation_version"],
+            "parameters": json.loads(run["parameters_json"]),
+            "code_version": run["code_version"],
+            "created_at": run["created_at"],
+            "inputs": [dict(item) for item in inputs],
+        }
 
     def find_source_provenance(self, dataset_id: int) -> dict | None:
         with self._connect() as connection:

@@ -120,6 +120,25 @@ def list_datasets():
     return {"datasets": registry.list_datasets()}
 
 
+@router.get("/id/{dataset_id}/lineage")
+def get_dataset_lineage(dataset_id: int):
+    if dataset_id < 1:
+        raise HTTPException(
+            status_code=422,
+            detail="Dataset ID must be a positive integer",
+        )
+
+    lineage = registry.find_dataset_lineage(dataset_id)
+
+    if lineage is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Dataset lineage not found",
+        )
+
+    return lineage
+
+
 @router.get("/{filename}/analytics")
 def analyse_dataset(
     filename: str,

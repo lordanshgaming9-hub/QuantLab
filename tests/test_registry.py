@@ -241,3 +241,84 @@ def test_find_unknown_dataset_version_returns_none(tmp_path):
 
     assert registry.find_by_filename_and_version("sample.csv", 99) is None
     assert registry.list_versions("sample.csv") == []
+
+
+def test_register_dataset_creates_snapshot(tmp_path):
+    from quantlab.data.snapshots import DatasetSnapshotStore
+
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_bytes(b"version one")
+
+    store = DatasetSnapshotStore(tmp_path / "versions")
+    registry = DatasetRegistry(
+        tmp_path / "quantlab.db",
+        snapshot_store=store,
+    )
+
+    dataset_id = registry.register_dataset(
+        csv_file, 1, "2026-01-01", "2026-01-01"
+    )
+
+    record = registry.find_by_id(dataset_id)
+    snapshot = store.load_snapshot("sample.csv", 1)
+
+    assert record is not None
+    assert record["version"] == 1
+    assert snapshot.read_bytes() == b"version one"
+    assert store.verify_snapshot(
+        "sample.csv", 1, record["file_hash"]
+    )
+
+
+def test_register_dataset_preserves_previous_snapshot(tmp_path):
+    from quantlab.data.snapshots import DatasetSnapshotStore
+
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_bytes(b"version one")
+
+    store = DatasetSnapshotStore(tmp_path / "versions")
+    registry = DatasetRegistry(
+        tmp_path / "quantlab.db",
+        snapshot_store=store,
+    )
+
+    registry.register_dataset(csv_file, 1, "2026-01-01", "2026-01-01")
+
+    csv_file.write_bytes(b"version two")
+
+    registry.register_dataset(csv_file, 1, "2026-01-01", "2026-01-02")
+
+    assert store.load_snapshot("sample.csv", 1).read_bytes() == b"version one"
+    assert store.load_snapshot("sample.csv", 2).read_bytes() == b"version two"
+
+
+def test_database_failure_rolls_back_new_snapshot(tmp_path):
+    import sqlite3
+
+    import pytest
+
+    from quantlab.data.snapshots import DatasetSnapshotStore
+
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_bytes(b"version one")
+
+    database = tmp_path / "quantlab.db"
+    store = DatasetSnapshotStore(tmp_path / "versions")
+    registry = DatasetRegistry(database, snapshot_store=store)
+
+    with sqlite3.connect(database) as connection:
+        connection.execute("""
+            CREATE TRIGGER reject_dataset_insert
+            BEFORE INSERT ON datasets
+            BEGIN
+                SELECT RAISE(ABORT, 'forced insertion failure');
+            END
+        """)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        registry.register_dataset(
+            csv_file, 1, "2026-01-01", "2026-01-01"
+        )
+
+    assert not store.snapshot_path("sample.csv", 1).exists()
+    assert registry.list_datasets() == []

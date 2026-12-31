@@ -18,6 +18,7 @@ from quantlab.core.risk import (
     calculate_sortino_ratio,
 )
 from quantlab.data.ohlcv import DatasetValidationError, load_ohlcv_csv
+from quantlab.data.snapshots import DatasetSnapshotStore
 from quantlab.database.registry import DatasetRegistry
 
 router = APIRouter(prefix="/datasets", tags=["Datasets"])
@@ -27,7 +28,9 @@ DATABASE_PATH = Path("datasets/quantlab.db")
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-registry = DatasetRegistry(DATABASE_PATH)
+SNAPSHOT_DIR = Path("datasets/versions")
+snapshot_store = DatasetSnapshotStore(SNAPSHOT_DIR)
+registry = DatasetRegistry(DATABASE_PATH, snapshot_store=snapshot_store)
 
 
 class DatasetRegistration(BaseModel):

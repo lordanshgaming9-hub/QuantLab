@@ -5,9 +5,10 @@ from pathlib import Path
 
 
 class DatasetRegistry:
-    def __init__(self, database_path: str | Path):
+    def __init__(self, database_path: str | Path, snapshot_store=None):
         self.database_path = Path(database_path)
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        self.snapshot_store = snapshot_store
         self._create_table()
 
     def _connect(self):
@@ -85,32 +86,55 @@ class DatasetRegistry:
         file_hash = self.calculate_hash(path)
         imported_at = datetime.now(UTC).isoformat()
 
-        with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            version = connection.execute(
-                "SELECT COALESCE(MAX(version), 0) + 1 FROM datasets WHERE filename = ?",
-                (path.name,),
-            ).fetchone()[0]
-            cursor = connection.execute(
-                """
-                INSERT INTO datasets (
-                    filename, file_hash, row_count,
-                    start_date, end_date, imported_at, version
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    path.name,
-                    file_hash,
-                    row_count,
-                    start_date,
-                    end_date,
-                    imported_at,
-                    version,
-                ),
-            )
+        snapshot_path = None
+        snapshot_created = False
 
-            return cursor.lastrowid
+        try:
+            with self._connect() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+
+                version = connection.execute(
+                    "SELECT COALESCE(MAX(version), 0) + 1 FROM datasets WHERE filename = ?",
+                    (path.name,),
+                ).fetchone()[0]
+
+                if self.snapshot_store is not None:
+                    snapshot_path, snapshot_created = (
+                        self.snapshot_store.save_snapshot(
+                            source=path,
+                            filename=path.name,
+                            version=version,
+                            expected_hash=file_hash,
+                        )
+                    )
+
+                cursor = connection.execute(
+                    """
+                    INSERT INTO datasets (
+                        filename, file_hash, row_count,
+                        start_date, end_date, imported_at, version
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        path.name,
+                        file_hash,
+                        row_count,
+                        start_date,
+                        end_date,
+                        imported_at,
+                        version,
+                    ),
+                )
+
+                dataset_id = cursor.lastrowid
+
+            return dataset_id
+
+        except BaseException:
+            if snapshot_created and snapshot_path is not None:
+                snapshot_path.unlink(missing_ok=True)
+            raise
 
     def list_datasets(self) -> list[dict]:
         with self._connect() as connection:

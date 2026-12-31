@@ -654,3 +654,17 @@ def test_experiment_api_rejects_unknown_dataset(tmp_path, monkeypatch):
     )
 
     assert response.status_code == 422
+
+
+def test_dashboard_page():
+    response = client.get("/dashboard")
+
+    assert response.status_code == 200
+    assert "QuantLab" in response.text
+
+
+def test_dashboard_static_assets():
+    response = client.get("/static/style.css")
+
+    assert response.status_code == 200
+    assert "text/css" in response.headers["content-type"]

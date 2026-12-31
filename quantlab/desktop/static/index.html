@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#10141c">
+    <title>QuantLab | Research Terminal</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <aside class="sidebar">
+        <h2>QUANT<span>LAB</span></h2>
+        <p class="subtitle">RESEARCH TERMINAL</p>
+        <nav>
+            <button class="nav-item active" data-view="overview">Overview</button>
+            <button class="nav-item" data-view="datasets">Datasets</button>
+            <button class="nav-item" data-view="portfolio">Portfolio</button>
+            <button class="nav-item" data-view="experiments">Experiments</button>
+        </nav>
+        <div class="sidebar-footer">
+            <span class="status-dot"></span> LOCAL SYSTEM
+        </div>
+    </aside>
+
+    <main>
+        <header>
+            <div>
+                <p class="eyebrow">QUANTITATIVE RESEARCH PLATFORM</p>
+                <h1 id="page-title">Overview</h1>
+            </div>
+            <div id="connection-status">CONNECTING...</div>
+        </header>
+        <section id="content">
+            <p>Loading research environment...</p>
+        </section>
+    </main>
+    <script src="/static/app.js"></script>
+</body>
+</html>

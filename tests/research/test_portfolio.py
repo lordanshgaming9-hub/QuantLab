@@ -65,6 +65,11 @@ def test_unsorted_index_rejected(returns):
         optimise_portfolio(returns)
 
 
+def test_extreme_risk_free_rate_cannot_produce_non_finite_metrics(returns):
+    with pytest.raises(ValueError, match="finite"):
+        optimise_portfolio(returns, risk_free_rate=-1e308)
+
+
 def test_negative_risk_free_rate_is_supported(returns):
     result = optimise_portfolio(
         returns,

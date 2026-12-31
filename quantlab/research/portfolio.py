@@ -85,6 +85,9 @@ def _portfolio_metrics(
         excess_return / volatility if volatility > 0 else 0.0
     )
 
+    if not np.isfinite([expected_return, variance, volatility, sharpe]).all():
+        raise ValueError("Portfolio metrics must be finite")
+
     return expected_return, volatility, float(sharpe)
 
 

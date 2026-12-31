@@ -52,6 +52,18 @@ def validate_filename(filename: str) -> Path:
     return file_path
 
 
+def verify_dataset_integrity(filename: str, file_path: Path) -> None:
+    registered = registry.find_by_filename(filename)
+    if registered is None:
+        return
+    current_hash = registry.calculate_hash(file_path)
+    if current_hash != registered["file_hash"]:
+        raise HTTPException(
+            status_code=409,
+            detail="Dataset content has changed since registration. Register it again.",
+        )
+
+
 def latest_or_none(series: pd.Series) -> float | None:
     value = series.iloc[-1]
     return None if pd.isna(value) else float(value)
@@ -105,6 +117,7 @@ def analyse_dataset(
     window: int = Query(default=20, ge=2, le=500),
 ):
     file_path = validate_filename(filename)
+    verify_dataset_integrity(filename, file_path)
 
     try:
         dataframe = load_ohlcv_csv(file_path)
@@ -147,6 +160,7 @@ def analyse_dataset_risk(
     risk_free_rate: float = Query(default=0.0),
 ):
     file_path = validate_filename(filename)
+    verify_dataset_integrity(filename, file_path)
 
     try:
         dataframe = load_ohlcv_csv(file_path)

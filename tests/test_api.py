@@ -209,3 +209,67 @@ def test_duplicate_dataset_registration(tmp_path, monkeypatch):
     assert second.json()["duplicate"] is True
     assert first.json()["dataset_id"] == second.json()["dataset_id"]
     assert len(registry.list_datasets()) == 1
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/datasets/sample.csv/analytics",
+        "/datasets/sample.csv/risk",
+    ],
+)
+def test_modified_registered_dataset_returns_conflict(
+    tmp_path, monkeypatch, endpoint
+):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+    monkeypatch.setattr(
+        datasets, "registry", DatasetRegistry(tmp_path / "quantlab.db")
+    )
+
+    csv_file = data_dir / "sample.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,110,95,105,1000\n"
+        "2026-01-02,105,115,100,110,1200\n"
+        "2026-01-03,110,120,105,115,1400\n"
+    )
+
+    registration = client.post(
+        "/datasets/register", json={"filename": "sample.csv"}
+    )
+    assert registration.status_code == 200
+
+    csv_file.write_text(csv_file.read_text().replace("110,120,105,115,1400", "110,121,105,115,1400"))
+
+    response = client.get(endpoint)
+    assert response.status_code == 409
+
+
+def test_unchanged_registered_dataset_allows_analysis(tmp_path, monkeypatch):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+    monkeypatch.setattr(
+        datasets, "registry", DatasetRegistry(tmp_path / "quantlab.db")
+    )
+
+    csv_file = data_dir / "sample.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,110,95,105,1000\n"
+        "2026-01-02,105,115,100,110,1200\n"
+        "2026-01-03,110,120,105,115,1400\n"
+    )
+
+    registration = client.post(
+        "/datasets/register", json={"filename": "sample.csv"}
+    )
+    assert registration.status_code == 200
+
+    analytics = client.get("/datasets/sample.csv/analytics")
+    risk = client.get("/datasets/sample.csv/risk")
+
+    assert analytics.status_code == 200
+    assert risk.status_code == 200

@@ -115,3 +115,12 @@ class DatasetRegistry:
             ).fetchone()
 
         return dict(row) if row is not None else None
+
+    def find_by_filename(self, filename: str) -> dict | None:
+        with self._connect() as connection:
+            connection.row_factory = sqlite3.Row
+            row = connection.execute(
+                "SELECT * FROM datasets WHERE filename = ? ORDER BY id DESC LIMIT 1",
+                (filename,),
+            ).fetchone()
+        return dict(row) if row is not None else None

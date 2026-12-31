@@ -129,3 +129,22 @@ def test_find_unknown_hash_returns_none(tmp_path):
     result = registry.find_by_hash("unknown-hash")
 
     assert result is None
+
+
+def test_find_dataset_by_filename(tmp_path):
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_text("sample data")
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    dataset_id = registry.register_dataset(
+        csv_file, 1, "2026-01-01", "2026-01-01"
+    )
+    result = registry.find_by_filename("sample.csv")
+    assert result is not None
+    assert result["id"] == dataset_id
+    assert result["filename"] == "sample.csv"
+
+
+def test_find_unknown_filename_returns_none(tmp_path):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    result = registry.find_by_filename("unknown.csv")
+    assert result is None

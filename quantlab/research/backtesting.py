@@ -15,16 +15,12 @@ class BacktestConfig:
             ("Fee", self.fee_bps),
             ("Slippage", self.slippage_bps),
         ):
-            if isinstance(value, bool) or not isinstance(
-                value, (int, float)
-            ):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise TypeError(f"{name} must be numeric")
             if not np.isfinite(value) or value < 0:
                 raise ValueError(f"{name} must be finite and non-negative")
 
-        if isinstance(self.periods_per_year, bool) or not isinstance(
-            self.periods_per_year, int
-        ):
+        if isinstance(self.periods_per_year, bool) or not isinstance(self.periods_per_year, int):
             raise TypeError("Periods per year must be an integer")
         if self.periods_per_year <= 0:
             raise ValueError("Periods per year must be positive")
@@ -68,19 +64,15 @@ def run_backtest(
         raise ValueError("Signal index must exactly match OHLCV index")
 
     close = ohlcv["close"]
-    if (
-        not pd.api.types.is_numeric_dtype(close.dtype)
-        or pd.api.types.is_bool_dtype(close.dtype)
-    ):
+    if not pd.api.types.is_numeric_dtype(close.dtype) or pd.api.types.is_bool_dtype(close.dtype):
         raise TypeError("Closing prices must be numeric")
 
     prices = close.to_numpy(dtype=float)
     if not np.isfinite(prices).all() or (prices <= 0).any():
         raise ValueError("Closing prices must be finite and positive")
 
-    if (
-        not pd.api.types.is_numeric_dtype(signals.dtype)
-        or pd.api.types.is_bool_dtype(signals.dtype)
+    if not pd.api.types.is_numeric_dtype(signals.dtype) or pd.api.types.is_bool_dtype(
+        signals.dtype
     ):
         raise TypeError("Signals must be numeric and non-boolean")
 
@@ -90,9 +82,7 @@ def run_backtest(
     if ((values < 0) | (values > 1)).any():
         raise ValueError("Signals must be between 0 and 1")
 
-    target_exposure = pd.Series(
-        values, index=signals.index, name="target_exposure"
-    )
+    target_exposure = pd.Series(values, index=signals.index, name="target_exposure")
     positions = target_exposure.shift(1).fillna(0.0)
     asset_returns = close.pct_change(fill_method=None).fillna(0.0)
     if not np.isfinite(asset_returns.to_numpy(dtype=float)).all():
@@ -103,19 +93,12 @@ def run_backtest(
     cost_rate = (config.fee_bps + config.slippage_bps) / 10_000
     transaction_costs = turnover * cost_rate
 
-    strategy_returns = (
-        positions * asset_returns - transaction_costs
-    )
+    strategy_returns = positions * asset_returns - transaction_costs
     if (strategy_returns <= -1).any():
-        raise ValueError(
-            "Strategy returns must remain above -100%"
-        )
+        raise ValueError("Strategy returns must remain above -100%")
 
     with np.errstate(over="ignore", invalid="ignore"):
         equity = (1 + strategy_returns).cumprod()
-
-    if not np.isfinite(equity.to_numpy(dtype=float)).all():
-        raise ValueError("Equity curve must be finite")
 
     if not np.isfinite(equity.to_numpy(dtype=float)).all():
         raise ValueError("Equity curve must be finite")
@@ -124,23 +107,31 @@ def run_backtest(
 
     observations = len(strategy_returns)
     total_return = float(equity.iloc[-1] - 1.0)
-    annualised_return = float(
-        equity.iloc[-1] ** (config.periods_per_year / observations) - 1
+    annualised_return = float(equity.iloc[-1] ** (config.periods_per_year / observations) - 1)
+    volatility = (
+        float(strategy_returns.std(ddof=1) * np.sqrt(config.periods_per_year))
+        if observations > 1
+        else 0.0
     )
-    volatility = float(
-        strategy_returns.std(ddof=1) * np.sqrt(config.periods_per_year)
-    ) if observations > 1 else 0.0
 
     standard_deviation = strategy_returns.std(ddof=1)
     sharpe = (
-        float(
-            strategy_returns.mean()
-            / standard_deviation
-            * np.sqrt(config.periods_per_year)
-        )
+        float(strategy_returns.mean() / standard_deviation * np.sqrt(config.periods_per_year))
         if pd.notna(standard_deviation) and standard_deviation > 0
         else 0.0
     )
+
+    metric_values = [
+        total_return,
+        annualised_return,
+        volatility,
+        sharpe,
+        float(drawdown.min()),
+        float(turnover.sum()),
+        float(transaction_costs.sum()),
+    ]
+    if not np.isfinite(metric_values).all():
+        raise ValueError("Backtest metrics must be finite")
 
     metrics = {
         "observations": observations,

@@ -148,3 +148,56 @@ def test_find_unknown_filename_returns_none(tmp_path):
     registry = DatasetRegistry(tmp_path / "quantlab.db")
     result = registry.find_by_filename("unknown.csv")
     assert result is None
+
+
+def test_dataset_versions_increment_per_filename(tmp_path):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    first = tmp_path / "sample.csv"
+    first.write_text("version one")
+    second = tmp_path / "other.csv"
+    second.write_text("other dataset")
+
+    registry.register_dataset(first, 1, "2026-01-01", "2026-01-01")
+    first.write_text("version two")
+    registry.register_dataset(first, 1, "2026-01-01", "2026-01-02")
+    registry.register_dataset(second, 1, "2026-01-01", "2026-01-01")
+
+    records = registry.list_datasets()
+    assert [record["version"] for record in records] == [1, 2, 1]
+
+
+def test_legacy_database_migration_preserves_records(tmp_path):
+    import sqlite3
+
+    database = tmp_path / "legacy.db"
+
+    with sqlite3.connect(database) as connection:
+        connection.execute("""
+            CREATE TABLE datasets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                filename TEXT NOT NULL,
+                file_hash TEXT NOT NULL,
+                row_count INTEGER NOT NULL,
+                start_date TEXT NOT NULL,
+                end_date TEXT NOT NULL,
+                imported_at TEXT NOT NULL
+            )
+        """)
+        connection.executemany(
+            """
+            INSERT INTO datasets
+            (filename, file_hash, row_count, start_date, end_date, imported_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("sample.csv", "hash1", 1, "2026-01-01", "2026-01-01", "time1"),
+                ("sample.csv", "hash2", 2, "2026-01-01", "2026-01-02", "time2"),
+                ("other.csv", "hash3", 1, "2026-01-01", "2026-01-01", "time3"),
+            ],
+        )
+
+    registry = DatasetRegistry(database)
+    records = registry.list_datasets()
+
+    assert [record["id"] for record in records] == [1, 2, 3]
+    assert [record["version"] for record in records] == [1, 2, 1]

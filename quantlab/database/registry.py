@@ -23,9 +23,19 @@ class DatasetRegistry:
                     row_count INTEGER NOT NULL,
                     start_date TEXT NOT NULL,
                     end_date TEXT NOT NULL,
-                    imported_at TEXT NOT NULL
+                    imported_at TEXT NOT NULL,
+                    version INTEGER NOT NULL DEFAULT 1
                 )
             """)
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(datasets)").fetchall()}
+            if "version" not in columns:
+                connection.execute("ALTER TABLE datasets ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
+                connection.execute("""
+                    UPDATE datasets AS current SET version = (
+                        SELECT COUNT(*) FROM datasets AS previous
+                        WHERE previous.filename = current.filename AND previous.id <= current.id
+                    )
+                """)
 
     @staticmethod
     def calculate_hash(file_path: str | Path) -> str:
@@ -76,13 +86,18 @@ class DatasetRegistry:
         imported_at = datetime.now(UTC).isoformat()
 
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            version = connection.execute(
+                "SELECT COALESCE(MAX(version), 0) + 1 FROM datasets WHERE filename = ?",
+                (path.name,),
+            ).fetchone()[0]
             cursor = connection.execute(
                 """
                 INSERT INTO datasets (
                     filename, file_hash, row_count,
-                    start_date, end_date, imported_at
+                    start_date, end_date, imported_at, version
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     path.name,
@@ -91,6 +106,7 @@ class DatasetRegistry:
                     start_date,
                     end_date,
                     imported_at,
+                    version,
                 ),
             )
 
@@ -114,6 +130,15 @@ class DatasetRegistry:
                 (file_hash,),
             ).fetchone()
 
+        return dict(row) if row is not None else None
+
+    def find_by_id(self, dataset_id: int) -> dict | None:
+        with self._connect() as connection:
+            connection.row_factory = sqlite3.Row
+            row = connection.execute(
+                "SELECT * FROM datasets WHERE id = ?",
+                (dataset_id,),
+            ).fetchone()
         return dict(row) if row is not None else None
 
     def find_by_filename(self, filename: str) -> dict | None:

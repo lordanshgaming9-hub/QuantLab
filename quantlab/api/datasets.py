@@ -77,14 +77,15 @@ def register_dataset(request: DatasetRegistration):
     try:
         dataframe = load_ohlcv_csv(file_path)
         file_hash = registry.calculate_hash(file_path)
-        existing = registry.find_by_hash(file_hash)
+        existing = registry.find_by_filename(filename)
 
-        if existing is not None:
+        if existing is not None and existing["file_hash"] == file_hash:
             return {
                 "message": "Dataset already registered",
                 "dataset_id": existing["id"],
                 "filename": filename,
                 "row_count": len(dataframe),
+                "version": existing["version"],
                 "duplicate": True,
             }
 
@@ -95,11 +96,15 @@ def register_dataset(request: DatasetRegistration):
             end_date=dataframe["date"].max().isoformat(),
         )
 
+        registered = registry.find_by_id(dataset_id)
+        if registered is None:
+            raise RuntimeError("Registered dataset could not be retrieved")
         return {
             "message": "Dataset registered successfully",
             "dataset_id": dataset_id,
             "filename": filename,
             "row_count": len(dataframe),
+            "version": registered["version"],
             "duplicate": False,
         }
     except DatasetValidationError as error:

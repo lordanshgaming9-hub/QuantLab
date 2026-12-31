@@ -273,3 +273,67 @@ def test_unchanged_registered_dataset_allows_analysis(tmp_path, monkeypatch):
 
     assert analytics.status_code == 200
     assert risk.status_code == 200
+
+
+def test_modified_dataset_registration_creates_new_version(tmp_path, monkeypatch):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    csv_file = data_dir / "sample.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,110,95,105,1000\n"
+        "2026-01-02,105,115,100,110,1200\n"
+    )
+
+    first = client.post("/datasets/register", json={"filename": "sample.csv"})
+
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,110,95,105,1000\n"
+        "2026-01-02,105,115,100,110,1200\n"
+        "2026-01-03,110,120,105,115,1500\n"
+    )
+
+    second = client.post("/datasets/register", json={"filename": "sample.csv"})
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["version"] == 1
+    assert second.json()["version"] == 2
+    assert second.json()["duplicate"] is False
+    assert len(registry.list_datasets()) == 2
+
+    latest = registry.find_by_filename("sample.csv")
+    assert latest["version"] == 2
+
+
+def test_identical_content_under_different_filenames(tmp_path, monkeypatch):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    content = (
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,110,95,105,1000\n"
+    )
+
+    (data_dir / "first.csv").write_text(content)
+    (data_dir / "second.csv").write_text(content)
+
+    first = client.post("/datasets/register", json={"filename": "first.csv"})
+    second = client.post("/datasets/register", json={"filename": "second.csv"})
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["dataset_id"] != second.json()["dataset_id"]
+    assert first.json()["version"] == 1
+    assert second.json()["version"] == 1
+    assert len(registry.list_datasets()) == 2

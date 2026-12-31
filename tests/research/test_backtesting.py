@@ -125,6 +125,15 @@ def test_non_finite_signals_are_rejected(market_data):
         run_backtest(market_data, signals)
 
 
+def test_overflowing_asset_returns_are_rejected():
+    index = pd.date_range("2025-01-01", periods=3, freq="D")
+    data = pd.DataFrame({"close": [1e-300, 1e300, 1e300]}, index=index)
+    signals = pd.Series(1.0, index=index)
+
+    with pytest.raises(ValueError, match="finite"):
+        run_backtest(data, signals)
+
+
 def test_invalid_prices_are_rejected(market_data):
     market_data.loc[market_data.index[2], "close"] = 0.0
     signals = pd.Series(1.0, index=market_data.index)

@@ -95,6 +95,8 @@ def run_backtest(
     )
     positions = target_exposure.shift(1).fillna(0.0)
     asset_returns = close.pct_change(fill_method=None).fillna(0.0)
+    if not np.isfinite(asset_returns.to_numpy(dtype=float)).all():
+        raise ValueError("Asset returns must be finite")
 
     turnover = positions.diff().abs()
     turnover.iloc[0] = positions.iloc[0]

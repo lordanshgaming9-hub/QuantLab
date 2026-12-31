@@ -217,3 +217,20 @@ def test_portfolio_rejects_insufficient_observations():
     )
 
     assert response.status_code == 422
+
+
+def test_portfolio_analysis_rejects_numerical_overflow():
+    response = client.post(
+        "/portfolio/analyse",
+        json={
+            "asset_returns": {
+                "asset_a": [1e308, 0.0],
+            },
+            "weights": {
+                "asset_a": 1.0,
+            },
+        },
+    )
+
+    assert response.status_code == 422
+    assert "finite" in response.json()["detail"].lower()

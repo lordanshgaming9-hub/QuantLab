@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 import pandas as pd
@@ -38,8 +39,8 @@ class DatasetRegistration(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
 
 
-def validate_filename(filename: str) -> Path:
-    if Path(filename).name != filename or filename in {".", ".."}:
+def validate_filename_format(filename: str) -> None:
+    if Path(filename).name != filename or filename in {".", ".."} or "/" in filename or "\\" in filename:
         raise HTTPException(status_code=400, detail="Invalid filename")
 
     if not filename.lower().endswith(".csv"):
@@ -48,6 +49,9 @@ def validate_filename(filename: str) -> Path:
             detail="Only CSV files are supported",
         )
 
+
+def validate_filename(filename: str) -> Path:
+    validate_filename_format(filename)
     file_path = DATA_DIR / filename
 
     if not file_path.is_file():
@@ -113,6 +117,11 @@ def register_dataset(request: DatasetRegistration):
         }
     except DatasetValidationError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    except (OSError, sqlite3.Error) as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Dataset registration failed due to an internal storage error",
+        ) from error
 
 
 @router.get("/")
@@ -185,7 +194,7 @@ def analyse_dataset(
 def analyse_dataset_risk(
     filename: str,
     periods_per_year: int = Query(default=252, ge=1, le=1000),
-    risk_free_rate: float = Query(default=0.0),
+    risk_free_rate: float = Query(default=0.0, allow_inf_nan=False),
 ):
     file_path = validate_filename(filename)
     verify_dataset_integrity(filename, file_path)
@@ -247,14 +256,7 @@ def analyse_dataset_risk(
 
 @router.get("/{filename}/versions")
 def list_dataset_versions(filename: str):
-    if Path(filename).name != filename or filename in {".", ".."}:
-        raise HTTPException(status_code=400, detail="Invalid filename")
-
-    if not filename.lower().endswith(".csv"):
-        raise HTTPException(
-            status_code=400,
-            detail="Only CSV files are supported",
-        )
+    validate_filename_format(filename)
 
     versions = registry.list_versions(filename)
 
@@ -270,14 +272,7 @@ def list_dataset_versions(filename: str):
 
 @router.get("/{filename}/versions/{version}")
 def get_dataset_version(filename: str, version: int):
-    if Path(filename).name != filename or filename in {".", ".."}:
-        raise HTTPException(status_code=400, detail="Invalid filename")
-
-    if not filename.lower().endswith(".csv"):
-        raise HTTPException(
-            status_code=400,
-            detail="Only CSV files are supported",
-        )
+    validate_filename_format(filename)
 
     if version < 1:
         raise HTTPException(status_code=422, detail="Version must be at least 1")
@@ -293,14 +288,7 @@ def get_dataset_version(filename: str, version: int):
 
 @router.get("/{filename}/versions/{version}/download")
 def download_dataset_version(filename: str, version: int):
-    if Path(filename).name != filename or filename in {".", ".."}:
-        raise HTTPException(status_code=400, detail="Invalid filename")
-
-    if not filename.lower().endswith(".csv"):
-        raise HTTPException(
-            status_code=400,
-            detail="Only CSV files are supported",
-        )
+    validate_filename_format(filename)
 
     if version < 1:
         raise HTTPException(

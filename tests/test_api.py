@@ -45,6 +45,31 @@ def test_dataset_registration(tmp_path, monkeypatch):
     assert response.json()["row_count"] == 2
 
 
+@pytest.mark.parametrize(
+    "storage_error",
+    [OSError("disk failure"), datasets.sqlite3.OperationalError("database failure")],
+)
+def test_dataset_registration_storage_failure(tmp_path, monkeypatch, storage_error):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+    csv_file = data_dir / "sample.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,110,95,105,1000\n"
+        "2026-01-02,105,115,100,110,1200\n"
+    )
+
+    def fail_hash(_file_path):
+        raise storage_error
+
+    monkeypatch.setattr(datasets.registry, "calculate_hash", fail_hash)
+    response = client.post("/datasets/register", json={"filename": "sample.csv"})
+
+    assert response.status_code == 500
+    assert "internal storage error" in response.json()["detail"]
+
+
 def test_missing_dataset():
     response = client.post(
         "/datasets/register",
@@ -129,6 +154,14 @@ def test_dataset_risk_endpoint(tmp_path, monkeypatch):
     assert metrics["sharpe_ratio"] is not None
     assert metrics["sortino_ratio"] is not None
     assert metrics["calmar_ratio"] is not None
+
+
+@pytest.mark.parametrize("risk_free_rate", ["nan", "inf", "-inf"])
+def test_dataset_risk_rejects_non_finite_risk_free_rate(risk_free_rate):
+    response = client.get(
+        f"/datasets/risk.csv/risk?risk_free_rate={risk_free_rate}"
+    )
+    assert response.status_code == 422
 
 
 def test_dataset_risk_missing_file():

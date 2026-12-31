@@ -191,6 +191,7 @@ class DatasetRegistry:
                 source_manifest_json = json.dumps(
                     source_manifest,
                     sort_keys=True,
+                    allow_nan=False,
                 )
             except (TypeError, ValueError) as exc:
                 raise ValueError(

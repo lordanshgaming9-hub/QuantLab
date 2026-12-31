@@ -326,6 +326,21 @@ def test_database_failure_rolls_back_new_snapshot(tmp_path):
     assert registry.list_datasets() == []
 
 
+def test_source_manifest_rejects_non_finite_json_values(tmp_path):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    csv_file = tmp_path / "sample.csv"
+    csv_file.write_text("sample data")
+
+    with pytest.raises(ValueError, match="JSON-serializable"):
+        registry.register_dataset(
+            csv_file,
+            1,
+            "2026-01-01",
+            "2026-01-01",
+            source_manifest={"value": float("nan")},
+        )
+
+
 def test_register_dataset_stores_source_provenance(tmp_path):
     registry = DatasetRegistry(tmp_path / "quantlab.db")
     csv_file = tmp_path / "sample.csv"

@@ -1,4 +1,5 @@
 import hashlib
+from pathlib import Path
 
 import pytest
 
@@ -113,3 +114,23 @@ def test_invalid_version_is_rejected(tmp_path, version):
 
     with pytest.raises(ValueError):
         store.snapshot_path("sample.csv", version)
+
+
+def test_failed_snapshot_copy_cleans_temporary_file(tmp_path, monkeypatch):
+    source = tmp_path / "sample.csv"
+    source.write_bytes(b"original content")
+    store = DatasetSnapshotStore(tmp_path / "versions")
+    expected_hash = store.calculate_hash(source)
+
+    def fail_verification(path):
+        if Path(path).suffix == ".tmp":
+            return "incorrect-hash"
+        return expected_hash
+
+    monkeypatch.setattr(store, "calculate_hash", fail_verification)
+
+    with pytest.raises(SnapshotIntegrityError, match="changed during copying"):
+        store.save_snapshot(source, "sample.csv", 1, expected_hash)
+
+    assert list((tmp_path / "versions" / "sample.csv").glob(".snapshot-*.tmp")) == []
+    assert not store.snapshot_path("sample.csv", 1).exists()

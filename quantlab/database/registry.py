@@ -149,3 +149,33 @@ class DatasetRegistry:
                 (filename,),
             ).fetchone()
         return dict(row) if row is not None else None
+
+    def list_versions(self, filename: str) -> list[dict]:
+        with self._connect() as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute(
+                """
+                SELECT * FROM datasets
+                WHERE filename = ?
+                ORDER BY version DESC
+                """,
+                (filename,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def find_by_filename_and_version(
+        self,
+        filename: str,
+        version: int,
+    ) -> dict | None:
+        with self._connect() as connection:
+            connection.row_factory = sqlite3.Row
+            row = connection.execute(
+                """
+                SELECT * FROM datasets
+                WHERE filename = ? AND version = ?
+                LIMIT 1
+                """,
+                (filename, version),
+            ).fetchone()
+        return dict(row) if row is not None else None

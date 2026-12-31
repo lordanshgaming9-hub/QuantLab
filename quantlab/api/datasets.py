@@ -220,3 +220,48 @@ def analyse_dataset_risk(
         raise HTTPException(status_code=422, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.get("/{filename}/versions")
+def list_dataset_versions(filename: str):
+    if Path(filename).name != filename or filename in {".", ".."}:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+
+    if not filename.lower().endswith(".csv"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only CSV files are supported",
+        )
+
+    versions = registry.list_versions(filename)
+
+    if not versions:
+        raise HTTPException(status_code=404, detail="Dataset history not found")
+
+    return {
+        "filename": filename,
+        "total_versions": len(versions),
+        "versions": versions,
+    }
+
+
+@router.get("/{filename}/versions/{version}")
+def get_dataset_version(filename: str, version: int):
+    if Path(filename).name != filename or filename in {".", ".."}:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+
+    if not filename.lower().endswith(".csv"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only CSV files are supported",
+        )
+
+    if version < 1:
+        raise HTTPException(status_code=422, detail="Version must be at least 1")
+
+    record = registry.find_by_filename_and_version(filename, version)
+
+    if record is None:
+        raise HTTPException(status_code=404, detail="Dataset version not found")
+
+    return record

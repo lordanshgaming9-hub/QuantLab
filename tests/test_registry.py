@@ -201,3 +201,43 @@ def test_legacy_database_migration_preserves_records(tmp_path):
 
     assert [record["id"] for record in records] == [1, 2, 3]
     assert [record["version"] for record in records] == [1, 2, 1]
+
+
+def test_list_dataset_versions_returns_newest_first(tmp_path):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    csv_file = tmp_path / "sample.csv"
+
+    csv_file.write_text("version one")
+    registry.register_dataset(csv_file, 1, "2026-01-01", "2026-01-01")
+
+    csv_file.write_text("version two")
+    registry.register_dataset(csv_file, 2, "2026-01-01", "2026-01-02")
+
+    versions = registry.list_versions("sample.csv")
+
+    assert [record["version"] for record in versions] == [2, 1]
+    assert all(record["filename"] == "sample.csv" for record in versions)
+
+
+def test_find_dataset_by_filename_and_version(tmp_path):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    csv_file = tmp_path / "sample.csv"
+
+    csv_file.write_text("version one")
+    registry.register_dataset(csv_file, 1, "2026-01-01", "2026-01-01")
+
+    csv_file.write_text("version two")
+    registry.register_dataset(csv_file, 2, "2026-01-01", "2026-01-02")
+
+    result = registry.find_by_filename_and_version("sample.csv", 1)
+
+    assert result is not None
+    assert result["filename"] == "sample.csv"
+    assert result["version"] == 1
+
+
+def test_find_unknown_dataset_version_returns_none(tmp_path):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+
+    assert registry.find_by_filename_and_version("sample.csv", 99) is None
+    assert registry.list_versions("sample.csv") == []

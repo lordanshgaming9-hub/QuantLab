@@ -337,3 +337,67 @@ def test_identical_content_under_different_filenames(tmp_path, monkeypatch):
     assert first.json()["version"] == 1
     assert second.json()["version"] == 1
     assert len(registry.list_datasets()) == 2
+
+
+def test_dataset_version_history(tmp_path, monkeypatch):
+    database_path = tmp_path / "quantlab.db"
+    registry = DatasetRegistry(database_path)
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    csv_file = tmp_path / "history.csv"
+
+    csv_file.write_text("version one")
+    registry.register_dataset(csv_file, 1, "2026-01-01", "2026-01-01")
+
+    csv_file.write_text("version two")
+    registry.register_dataset(csv_file, 2, "2026-01-01", "2026-01-02")
+
+    response = client.get("/datasets/history.csv/versions")
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["filename"] == "history.csv"
+    assert result["total_versions"] == 2
+    assert [item["version"] for item in result["versions"]] == [2, 1]
+
+
+def test_get_specific_dataset_version(tmp_path, monkeypatch):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    csv_file = tmp_path / "history.csv"
+    csv_file.write_text("version one")
+    registry.register_dataset(csv_file, 1, "2026-01-01", "2026-01-01")
+
+    csv_file.write_text("version two")
+    registry.register_dataset(csv_file, 2, "2026-01-01", "2026-01-02")
+
+    response = client.get("/datasets/history.csv/versions/1")
+
+    assert response.status_code == 200
+    assert response.json()["version"] == 1
+    assert response.json()["filename"] == "history.csv"
+
+
+def test_dataset_version_history_not_found(tmp_path, monkeypatch):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    response = client.get("/datasets/missing.csv/versions")
+
+    assert response.status_code == 404
+
+
+def test_specific_dataset_version_not_found(tmp_path, monkeypatch):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    response = client.get("/datasets/missing.csv/versions/5")
+
+    assert response.status_code == 404
+
+
+def test_dataset_version_must_be_positive():
+    response = client.get("/datasets/history.csv/versions/0")
+
+    assert response.status_code == 422

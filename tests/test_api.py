@@ -185,3 +185,27 @@ def test_dataset_risk_custom_assumptions(tmp_path, monkeypatch):
 
     assert assumptions["periods_per_year"] == 365
     assert assumptions["annual_risk_free_rate"] == 0.04
+
+
+def test_duplicate_dataset_registration(tmp_path, monkeypatch):
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+    monkeypatch.setattr(datasets, "DATA_DIR", data_dir)
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    monkeypatch.setattr(datasets, "registry", registry)
+
+    csv_file = data_dir / "sample.csv"
+    csv_file.write_text(
+        "date,open,high,low,close,volume\n"
+        "2026-01-01,100,110,95,105,1000\n"
+    )
+
+    first = client.post("/datasets/register", json={"filename": "sample.csv"})
+    second = client.post("/datasets/register", json={"filename": "sample.csv"})
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["duplicate"] is False
+    assert second.json()["duplicate"] is True
+    assert first.json()["dataset_id"] == second.json()["dataset_id"]
+    assert len(registry.list_datasets()) == 1

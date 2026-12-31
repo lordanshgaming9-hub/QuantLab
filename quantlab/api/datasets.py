@@ -64,6 +64,17 @@ def register_dataset(request: DatasetRegistration):
 
     try:
         dataframe = load_ohlcv_csv(file_path)
+        file_hash = registry.calculate_hash(file_path)
+        existing = registry.find_by_hash(file_hash)
+
+        if existing is not None:
+            return {
+                "message": "Dataset already registered",
+                "dataset_id": existing["id"],
+                "filename": filename,
+                "row_count": len(dataframe),
+                "duplicate": True,
+            }
 
         dataset_id = registry.register_dataset(
             file_path=file_path,
@@ -77,8 +88,8 @@ def register_dataset(request: DatasetRegistration):
             "dataset_id": dataset_id,
             "filename": filename,
             "row_count": len(dataframe),
+            "duplicate": False,
         }
-
     except DatasetValidationError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 

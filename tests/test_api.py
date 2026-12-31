@@ -421,6 +421,23 @@ def test_dataset_version_history_not_found(tmp_path, monkeypatch):
     assert response.status_code == 404
 
 
+def test_dataset_version_history_survives_source_file_deletion(tmp_path, monkeypatch):
+    registry = DatasetRegistry(tmp_path / "quantlab.db")
+    monkeypatch.setattr(datasets, "registry", registry)
+    csv_file = tmp_path / "history.csv"
+    csv_file.write_text("version one")
+    registry.register_dataset(csv_file, 1, "2026-01-01", "2026-01-01")
+    csv_file.unlink()
+
+    history = client.get("/datasets/history.csv/versions")
+    version = client.get("/datasets/history.csv/versions/1")
+
+    assert history.status_code == 200
+    assert history.json()["total_versions"] == 1
+    assert version.status_code == 200
+    assert version.json()["file_hash"] == registry.list_datasets()[0]["file_hash"]
+
+
 def test_specific_dataset_version_not_found(tmp_path, monkeypatch):
     registry = DatasetRegistry(tmp_path / "quantlab.db")
     monkeypatch.setattr(datasets, "registry", registry)

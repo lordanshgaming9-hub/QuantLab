@@ -113,19 +113,25 @@ This is a browser-based interface, not a native desktop application.
 
 ```text
 QuantLab/
+├── docs/
+│   └── ARCHITECTURE.md
 ├── quantlab/
 │   ├── api/
 │   ├── core/
 │   ├── data/
 │   ├── database/
-│   └── desktop/
-├── datasets/
-│   ├── raw/
-│   └── processed/
+│   ├── desktop/
+│   │   └── static/
+│   └── research/
 ├── tests/
+│   └── research/
 ├── pyproject.toml
+├── requirements.txt
+├── requirements-dev.txt
 └── README.md
 ```
+
+Runtime datasets and SQLite databases are stored locally and excluded from version control.
 
 ## Installation
 
@@ -188,9 +194,29 @@ The project does not provide personalized investment recommendations or guarante
 
 ## Development Status
 
-The analytics, risk, portfolio, dataset registry, research engine, and REST API components have been implemented.
+**QuantLab 1.0.0 — First Stable Release**
 
-Completed capabilities include dataset versioning, import/export, lineage, research experiments, backtesting, portfolio optimisation, efficient frontier analysis, and a local research dashboard. Current development focuses on integration testing, reliability, documentation, and release hardening.
+The first stable release has been published on GitHub.
+
+Completed capabilities:
+- Dataset registration, import/export, versioning and lineage.
+- Quantitative analytics and risk metrics.
+- Feature engineering and historical backtesting.
+- Experiment management and persistence.
+- Portfolio optimisation and efficient frontier analysis.
+- FastAPI endpoints and local browser dashboard.
+- Integration testing, reliability improvements and release documentation.
+
+### Verified Release Checks
+
+At the final release verification:
+- 317 automated tests passed.
+- Ruff lint checks passed.
+- Python compilation checks passed.
+- Git whitespace checks passed.
+- Six runtime endpoint smoke tests passed.
+
+See [Architecture Documentation](docs/ARCHITECTURE.md) for implementation details and design decisions.
 
 ---
 

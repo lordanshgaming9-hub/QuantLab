@@ -1,6 +1,7 @@
 const content = document.getElementById("content");
 const title = document.getElementById("page-title");
 const connection = document.getElementById("connection-status");
+let navigationVersion = 0;
 
 function escapeHtml(value) {
     return String(value ?? "—").replace(/[&<>"']/g, char => ({
@@ -35,10 +36,12 @@ function showError(error) {
     content.innerHTML = `<div class="panel error">Unable to load data: ${escapeHtml(error.message)}</div>`;
 }
 
-async function overview() {
+async function overview(currentNavigation) {
     const [health, datasets, experiments] = await Promise.all([
         api("/"), api("/datasets/"), api("/experiments/")
     ]);
+
+    if (currentNavigation !== navigationVersion) return;
 
     const datasetList = datasets.datasets || [];
     const experimentList = experiments.experiments || [];
@@ -63,8 +66,9 @@ async function overview() {
     `;
 }
 
-async function datasetsView() {
+async function datasetsView(currentNavigation) {
     const result = await api("/datasets/");
+    if (currentNavigation !== navigationVersion) return;
     const items = result.datasets || [];
 
     content.innerHTML = panel("Registered datasets", table(
@@ -83,11 +87,14 @@ async function datasetsView() {
 }
 
 async function analyseDataset(filename) {
+    const currentNavigation = ++navigationVersion;
     try {
         const [analytics, risk] = await Promise.all([
             api(`/datasets/${encodeURIComponent(filename)}/analytics`),
             api(`/datasets/${encodeURIComponent(filename)}/risk`)
         ]);
+
+        if (currentNavigation !== navigationVersion) return;
 
         content.innerHTML = `
             ${panel("Dataset analytics", `<p>${escapeHtml(filename)}</p><pre id="analytics-result"></pre>`)}
@@ -96,14 +103,15 @@ async function analyseDataset(filename) {
         `;
         document.getElementById("analytics-result").textContent = JSON.stringify(analytics, null, 2);
         document.getElementById("risk-result").textContent = JSON.stringify(risk, null, 2);
-        document.getElementById("back-datasets").onclick = datasetsView;
+        document.getElementById("back-datasets").onclick = () => navigate("datasets");
     } catch (error) {
-        showError(error);
+        if (currentNavigation === navigationVersion) showError(error);
     }
 }
 
-async function experimentsView() {
+async function experimentsView(currentNavigation) {
     const result = await api("/experiments/");
+    if (currentNavigation !== navigationVersion) return;
     const items = result.experiments || [];
 
     content.innerHTML = panel("Experiment registry", table(
@@ -136,6 +144,7 @@ function portfolioView() {
 }
 
 async function runPortfolioAnalysis() {
+    const currentNavigation = navigationVersion;
     const button = document.getElementById("run-portfolio");
     const results = document.getElementById("portfolio-results");
 
@@ -168,6 +177,8 @@ async function runPortfolioAnalysis() {
             })
         ]);
 
+        if (currentNavigation !== navigationVersion) return;
+
         results.innerHTML = `
             ${panel("Portfolio metrics", `<pre id="portfolio-metrics"></pre>`)}
             ${panel("Correlation matrix", `<pre id="correlation-result"></pre>`)}
@@ -180,14 +191,20 @@ async function runPortfolioAnalysis() {
         document.getElementById("covariance-result").textContent =
             JSON.stringify(covariance.covariance_matrix, null, 2);
     } catch (error) {
-        results.textContent = `Analysis failed: ${error.message}`;
+        if (currentNavigation === navigationVersion) {
+            results.textContent = `Analysis failed: ${error.message}`;
+        }
     } finally {
-        button.disabled = false;
-        button.textContent = "Run analysis";
+        if (currentNavigation === navigationVersion) {
+            button.disabled = false;
+            button.textContent = "Run analysis";
+        }
     }
 }
 
 async function navigate(view) {
+    const currentNavigation = ++navigationVersion;
+
     document.querySelectorAll(".nav-item").forEach(button =>
         button.classList.toggle("active", button.dataset.view === view)
     );
@@ -202,12 +219,12 @@ async function navigate(view) {
     title.textContent = names[view] || "Overview";
 
     try {
-        if (view === "overview") await overview();
-        else if (view === "datasets") await datasetsView();
-        else if (view === "experiments") await experimentsView();
+        if (view === "overview") await overview(currentNavigation);
+        else if (view === "datasets") await datasetsView(currentNavigation);
+        else if (view === "experiments") await experimentsView(currentNavigation);
         else portfolioView();
     } catch (error) {
-        showError(error);
+        if (currentNavigation === navigationVersion) showError(error);
     }
 }
 

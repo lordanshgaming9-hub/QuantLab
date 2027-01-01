@@ -31,3 +31,9 @@ datasets/processed/*
 
 # Logs
 *.log
+
+# Local QuantLab datasets and generated runtime data
+datasets/raw/*
+datasets/versions/*
+datasets/processed/*
+!datasets/processed/.gitkeep

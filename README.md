@@ -97,6 +97,25 @@ Dashboard: `/dashboard`
 
 This is a browser-based interface, not a native desktop application.
 
+## Dashboard Screenshots
+
+The following screenshots show the local QuantLab interface using clearly labelled synthetic demonstration data.
+
+### Overview
+![QuantLab Overview](docs/screenshots/01-overview.png)
+
+### Dataset Management
+![QuantLab Datasets](docs/screenshots/02-datasets.png)
+
+### Dataset Analytics and Risk
+![QuantLab Dataset Analysis](docs/screenshots/03-dataset-analysis.png)
+
+### Portfolio Analysis
+![QuantLab Portfolio](docs/screenshots/04-portfolio.png)
+
+### Experiment Registry
+![QuantLab Experiments](docs/screenshots/05-experiments.png)
+
 ## Technology Stack
 
 - Python 3.12+

@@ -742,3 +742,11 @@ def test_dashboard_static_assets():
 
     assert response.status_code == 200
     assert "text/css" in response.headers["content-type"]
+
+
+def test_dashboard_javascript_asset():
+    response = client.get("/static/app.js")
+
+    assert response.status_code == 200
+    assert "javascript" in response.headers["content-type"]
+    assert "function navigate" in response.text

@@ -13,6 +13,11 @@ The project emphasizes modular architecture, input validation, reproducibility, 
 - Data validation and consistency checks.
 - SHA-256 dataset fingerprinting.
 - SQLite-based dataset registry.
+- Dataset package import and export.
+- Export package integrity verification.
+- Versioned dataset snapshots.
+- SHA-256 snapshot integrity verification.
+- Dataset version retrieval and restoration.
 
 ### 2. Quantitative Analytics
 - Simple and exponential moving averages.
@@ -46,11 +51,51 @@ Built using FastAPI.
 | POST | `/datasets/register` | Register a dataset |
 | GET | `/datasets/{filename}/analytics` | Dataset analytics |
 | GET | `/datasets/{filename}/risk` | Dataset risk metrics |
+| GET | `/datasets/id/{dataset_id}/lineage` | Dataset lineage |
+| GET | `/datasets/{filename}/versions` | List dataset versions |
+| GET | `/datasets/{filename}/versions/{version}` | Retrieve a dataset version record |
+| GET | `/datasets/{filename}/versions/{version}/download` | Download a dataset version snapshot |
 | POST | `/portfolio/analyse` | Portfolio analysis |
 | POST | `/portfolio/correlation` | Asset correlation |
 | POST | `/portfolio/covariance` | Asset covariance |
+| POST | `/experiments/` | Create an experiment |
+| GET | `/experiments/` | List experiments |
+| GET | `/experiments/{experiment_id}` | Retrieve an experiment |
 
 Interactive API documentation is available at `/docs` when the local server is running.
+
+### 6. Research Engine
+
+**Feature Engineering**
+- Price-based feature generation.
+- Configurable feature windows.
+
+**Backtesting**
+- Long-only target-exposure backtesting.
+- Next-period execution.
+- Configurable transaction fees and slippage.
+- Equity curve and performance metrics.
+
+**Experiment Management**
+- Experiment configurations and records.
+- Persistent experiment registry.
+- Experiment creation and retrieval through the API.
+
+**Portfolio Optimisation**
+- Minimum-variance optimisation.
+- Maximum-Sharpe optimisation.
+- Long-only portfolio constraints.
+- Efficient frontier generation.
+
+### 7. Research Dashboard
+
+- Local browser-based interface.
+- Dataset, experiment, and portfolio views.
+- API-backed data presentation.
+
+Dashboard: `/dashboard`
+
+This is a browser-based interface, not a native desktop application.
 
 ## Technology Stack
 
@@ -143,7 +188,7 @@ The project does not provide personalized investment recommendations or guarante
 
 ## Development Status
 
-The initial analytics, risk, portfolio, dataset registry, and REST API components have been implemented.
+The analytics, risk, portfolio, dataset registry, research engine, and REST API components have been implemented.
 
 Completed capabilities include dataset versioning, import/export, lineage, research experiments, backtesting, portfolio optimisation, efficient frontier analysis, and a local research dashboard. Current development focuses on integration testing, reliability, documentation, and release hardening.
 

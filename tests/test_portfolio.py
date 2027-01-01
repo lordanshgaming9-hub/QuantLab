@@ -319,3 +319,18 @@ def test_covariance_matrix_rejects_overflow():
 
     with pytest.raises(ValueError, match="finite"):
         calculate_covariance_matrix(returns)
+
+
+def test_correlation_matrix_handles_large_finite_returns():
+    returns = pd.DataFrame(
+        {
+            "asset_a": [1e100, 2e100, 3e100],
+            "asset_b": [3e100, 2e100, 1e100],
+        }
+    )
+
+    result = calculate_correlation_matrix(returns)
+
+    assert result.loc["asset_a", "asset_a"] == pytest.approx(1.0)
+    assert result.loc["asset_b", "asset_b"] == pytest.approx(1.0)
+    assert result.loc["asset_a", "asset_b"] == pytest.approx(-1.0)

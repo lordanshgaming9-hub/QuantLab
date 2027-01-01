@@ -134,7 +134,10 @@ def calculate_correlation_matrix(
     """Calculate pairwise asset return correlations."""
     asset_returns = _validate_returns(asset_returns)
 
-    return asset_returns.corr()
+    scales = asset_returns.abs().max().replace(0.0, 1.0)
+    normalized_returns = asset_returns.div(scales)
+
+    return normalized_returns.corr()
 
 
 def calculate_covariance_matrix(

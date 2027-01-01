@@ -234,3 +234,31 @@ def test_portfolio_analysis_rejects_numerical_overflow():
 
     assert response.status_code == 422
     assert "finite" in response.json()["detail"].lower()
+
+
+@pytest.mark.parametrize("invalid_weight", [True, "0.5"])
+def test_portfolio_analysis_rejects_invalid_weight_types(
+    portfolio_payload, invalid_weight
+):
+    portfolio_payload["weights"] = {
+        "asset_a": invalid_weight,
+        "asset_b": 0.5,
+    }
+
+    response = client.post("/portfolio/analyse", json=portfolio_payload)
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("invalid_weight", ["Infinity", "-Infinity", "NaN"])
+def test_portfolio_analysis_rejects_non_finite_weights(
+    portfolio_payload, invalid_weight
+):
+    portfolio_payload["weights"] = {
+        "asset_a": invalid_weight,
+        "asset_b": 0.5,
+    }
+
+    response = client.post("/portfolio/analyse", json=portfolio_payload)
+
+    assert response.status_code == 422
